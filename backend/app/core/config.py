@@ -1,0 +1,43 @@
+from pydantic import Field
+from pydantic import model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+LOCAL_DEV_JWT_SECRET = "local-dev-only-change-me"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    env: str = Field(default="local", alias="ENV")
+    app_name: str = Field(default="EstateOps API", alias="APP_NAME")
+    cors_origins: str = Field(
+        default="http://localhost:5178,http://127.0.0.1:5178",
+        alias="CORS_ORIGINS",
+    )
+
+    jwt_secret: str = Field(default=LOCAL_DEV_JWT_SECRET, alias="JWT_SECRET")
+    jwt_alg: str = Field(default="HS256", alias="JWT_ALG")
+    access_token_expire_minutes: int = Field(default=480, alias="ACCESS_TOKEN_EXPIRE_MINUTES")
+    allow_demo_users: bool = Field(default=True, alias="ALLOW_DEMO_USERS")
+
+    database_url: str = Field(
+        default="postgresql+psycopg://postgres:postgres@db:5432/estateops",
+        alias="DATABASE_URL",
+    )
+
+    seed_data_zip: str = Field(default="/data/estateops_synthetic_dataset.zip", alias="SEED_DATA_ZIP")
+    auto_seed_on_startup: bool = Field(default=True, alias="AUTO_SEED_ON_STARTUP")
+    reset_db_on_startup: bool = Field(default=False, alias="RESET_DB_ON_STARTUP")
+
+    @model_validator(mode="after")
+    def validate_jwt_secret(self):
+        if self.env.lower() != "local" and self.jwt_secret == LOCAL_DEV_JWT_SECRET:
+            raise ValueError("JWT_SECRET must be set to a non-default value outside local environment.")
+        return self
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+
+settings = Settings()
