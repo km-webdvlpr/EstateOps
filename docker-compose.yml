@@ -1,0 +1,66 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-estateops}
+    ports:
+      - "${DB_PORT:-55433}:5432"
+    volumes:
+      - estateops_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-estateops}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-estateops}
+      CORS_ORIGINS: http://localhost:${FRONTEND_PORT:-5178},http://127.0.0.1:${FRONTEND_PORT:-5178}
+      SEED_DATA_ZIP: /data/estateops_synthetic_dataset.zip
+      ENV: ${ENV:-local}
+      ALLOW_DEMO_USERS: ${ALLOW_DEMO_USERS:-true}
+      AUTO_SEED_ON_STARTUP: ${AUTO_SEED_ON_STARTUP:-false}
+    ports:
+      - "${BACKEND_PORT:-8012}:9100"
+    volumes:
+      - ./data:/data:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9100/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    environment:
+      VITE_PORT: ${FRONTEND_PORT:-5178}
+      VITE_PROXY_TARGET: http://backend:9100
+      VITE_ALLOW_DEMO_USERS: ${VITE_ALLOW_DEMO_USERS:-true}
+    ports:
+      - "${FRONTEND_PORT:-5178}:${FRONTEND_PORT:-5178}"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  adminer:
+    image: adminer:4.8.1
+    ports:
+      - "${ADMINER_PORT:-18081}:8080"
+    depends_on:
+      - db
+
+volumes:
+  estateops_pg:
