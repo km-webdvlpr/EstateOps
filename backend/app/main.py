@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import SQLModel, Session
@@ -8,26 +10,8 @@ from .db import engine, init_db
 from .routers import analytics, auth, cases, documents, stages
 from .services.seed import ensure_demo_users, seed_from_zip
 
-app = FastAPI(title=settings.app_name)
-register_observability(app)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origin_list,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|(?:\d{1,3}\.){3}\d{1,3})(:\d+)?$",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
-
-
-@app.on_event("startup")
-def on_startup() -> None:
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
     init_db()
 
     if settings.reset_db_on_startup:
@@ -48,6 +32,26 @@ def on_startup() -> None:
     if settings.allow_demo_users:
         with Session(engine) as session:
             ensure_demo_users(session)
+
+    yield
+
+
+app = FastAPI(title=settings.app_name, lifespan=lifespan)
+register_observability(app)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|(?:\d{1,3}\.){3}\d{1,3})(:\d+)?$",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
 
 
 app.include_router(auth.router)

@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import Iterable
 from fastapi import Depends
 from fastapi.security import OAuth2PasswordBearer
@@ -28,10 +29,23 @@ DOCUMENT_VERIFY_ROLES = {"ADMIN", "OPS_MANAGER", "REVIEWER"}
 
 def get_current_user(token: str = Depends(oauth2_scheme), session: Session = Depends(get_session)) -> User:
     try:
-        payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_alg])
+        payload = jwt.decode(
+            token,
+            settings.jwt_secret,
+            algorithms=[settings.jwt_alg],
+            options={"verify_exp": False},
+        )
         sub = payload.get("sub")
         if not sub:
             raise http_error(401, "unauthorized", "Missing subject.")
+        exp = payload.get("exp")
+        now_ts = datetime.now(timezone.utc).timestamp()
+        if exp is not None:
+            try:
+                if float(exp) < now_ts:
+                    raise http_error(401, "unauthorized", "Token expired.")
+            except (TypeError, ValueError):
+                raise http_error(401, "unauthorized", "Invalid token expiry.")
     except JWTError:
         raise http_error(401, "unauthorized", "Invalid token.")
 
