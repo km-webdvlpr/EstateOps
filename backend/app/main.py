@@ -3,11 +3,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import SQLModel, Session
 
 from .core.config import settings
+from .core.observability import register_observability
 from .db import engine, init_db
 from .routers import analytics, auth, cases, documents, stages
 from .services.seed import ensure_demo_users, seed_from_zip
 
 app = FastAPI(title=settings.app_name)
+register_observability(app)
 
 app.add_middleware(
     CORSMiddleware,
