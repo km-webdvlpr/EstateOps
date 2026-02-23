@@ -27,3 +27,15 @@ test("admin user can access admin page", async ({ page }) => {
   await expect(page).toHaveURL(/\/admin$/);
   await expect(page.getByRole("heading", { name: "Admin Console" })).toBeVisible();
 });
+
+test("logout clears session and redirects to login", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("estateops_token", "test-token");
+    localStorage.setItem("estateops_role", "ADMIN");
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+});
