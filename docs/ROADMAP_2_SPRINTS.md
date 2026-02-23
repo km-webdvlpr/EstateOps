@@ -19,3 +19,19 @@ Goal: improve operational outcomes without expanding security scope.
 3. Performance optimization and pagination tuning for larger pilot datasets.
 4. Pilot feedback loop and UX friction reduction.
 5. Deployment checklist dry-run for staging pilot.
+
+## Immediate TODO (1-14)
+1. API access matrix completed.
+2. Protected endpoint 401 checks verified.
+3. Wrong-role 403 checks verified.
+4. Frontend auth guards verified.
+5. Non-local JWT secret enforcement verified.
+6. `.env.example` safety check verified.
+7. Backend auth contract tests expanded.
+8. Frontend e2e permission tests expanded.
+9. Frontend lint gate passing.
+10. Frontend build gate passing.
+11. CI workflow gate enabled.
+12. Request-ID structured logging enabled.
+13. Unified error schema verified.
+14. Staging hardening rehearsal documented.
