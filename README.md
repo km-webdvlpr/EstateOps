@@ -37,8 +37,13 @@ Invoke-RestMethod http://localhost:8012/analytics/portfolio
 - Local demo password: `Password123!`
 
 ## Seed Behavior
+- Default startup is fast (`AUTO_SEED_ON_STARTUP=false`).
 - Seed runs on backend startup when `AUTO_SEED_ON_STARTUP=true`.
 - Seed input is synthetic only: `data/estateops_synthetic_dataset.zip`.
+- If you reset volumes, seed once after startup:
+```powershell
+docker compose exec backend python -c "from sqlmodel import Session; from app.db import engine; from app.services.seed import seed_from_zip; s=Session(engine); print(seed_from_zip(s, '/data/estateops_synthetic_dataset.zip', create_demo_users=True)); s.close()"
+```
 - To hard reset local DB + reseed:
 ```powershell
 docker compose down -v
