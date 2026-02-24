@@ -320,7 +320,8 @@ class CaseBlockerCreate(BaseModel):
     blocker_type: str
     reason: str
     owner_user_key: str
-    next_action: str = ""
+    next_action: str = Field(min_length=3)
+    due_date: date
 
 
 class CaseBlockerUpdate(BaseModel):
@@ -328,6 +329,7 @@ class CaseBlockerUpdate(BaseModel):
     reason: str | None = None
     owner_user_key: str | None = None
     next_action: str | None = None
+    due_date: date | None = None
 
 
 class CaseBlockerOut(BaseModel):
@@ -337,6 +339,7 @@ class CaseBlockerOut(BaseModel):
     reason: str
     owner_user_key: str
     next_action: str
+    due_date: date
     status: str
     created_at: datetime
     resolved_at: datetime | None = None
@@ -413,3 +416,56 @@ class CaseStatusChangeResponse(BaseModel):
     is_closed: bool
     last_updated: date
     notified_count: int
+
+
+class CaseExternalDependencyCreate(BaseModel):
+    case_ref: str
+    dependency_type: str
+    owner_user_key: str = Field(min_length=2)
+    status: str
+    reference_no: str | None = None
+    last_contacted_at: datetime | None = None
+    next_follow_up_due: date
+    notes: str = ""
+
+
+class CaseExternalDependencyUpdate(BaseModel):
+    owner_user_key: str | None = None
+    status: str | None = None
+    reference_no: str | None = None
+    last_contacted_at: datetime | None = None
+    next_follow_up_due: date | None = None
+    notes: str | None = None
+
+
+class CaseExternalDependencyOut(BaseModel):
+    id: int
+    case_ref: str
+    dependency_type: str
+    owner_user_key: str
+    status: str
+    reference_no: str | None = None
+    last_contacted_at: datetime | None = None
+    next_follow_up_due: date
+    notes: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class NotificationDeliveryOut(BaseModel):
+    id: int
+    case_ref: str
+    subscription_email: str
+    event_type: str
+    subject: str
+    status: str
+    error_detail: str | None = None
+    request_id: str | None = None
+    sent_at: datetime
+
+
+class NotificationReliabilitySummary(BaseModel):
+    total: int
+    sent: int
+    failed: int
+    skipped: int

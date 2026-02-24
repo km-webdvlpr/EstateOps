@@ -106,7 +106,8 @@ class CaseBlocker(SQLModel, table=True):
     blocker_type: str = Field(index=True)
     reason: str
     owner_user_key: str = Field(index=True)
-    next_action: str = ""
+    next_action: str
+    due_date: date = Field(index=True)
     status: str = Field(default="Open", index=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), index=True)
     resolved_at: Optional[datetime] = Field(default=None, index=True)
@@ -161,10 +162,26 @@ class NotificationDelivery(SQLModel, table=True):
     request_id: Optional[str] = Field(default=None, index=True)
     sent_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), index=True)
 
+
+class CaseExternalDependency(SQLModel, table=True):
+    __tablename__ = "case_external_dependencies"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    case_ref: str = Field(index=True)
+    dependency_type: str = Field(index=True)
+    owner_user_key: str = Field(index=True)
+    status: str = Field(index=True)
+    reference_no: Optional[str] = None
+    last_contacted_at: Optional[datetime] = Field(default=None, index=True)
+    next_follow_up_due: date = Field(index=True)
+    notes: str = ""
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), index=True)
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), index=True)
+
 Index("ix_stage_case_stage", StageEvent.case_ref, StageEvent.stage_code)
 Index("ix_doc_case_stage", Document.case_ref, Document.stage_code)
-Index("ix_blocker_case_status", CaseBlocker.case_ref, CaseBlocker.status)
+Index("ix_blocker_case_status", CaseBlocker.case_ref, CaseBlocker.status, CaseBlocker.due_date)
 Index("ix_audit_case_time", AuditEvent.case_ref, AuditEvent.occurred_at)
 Index("ix_docver_doc_version", DocumentVersion.doc_id, DocumentVersion.version_no)
 Index("ux_case_subscription_email", CaseNotificationSubscription.case_ref, CaseNotificationSubscription.email, unique=True)
 Index("ix_notification_case_time", NotificationDelivery.case_ref, NotificationDelivery.sent_at)
+Index("ix_external_dependency_case_status", CaseExternalDependency.case_ref, CaseExternalDependency.status)

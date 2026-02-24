@@ -7,17 +7,32 @@ from sqlmodel import Session, func, select
 
 from ..core.errors import http_error
 from ..db import get_session
-from ..models import AuditEvent, Case, CaseBlocker, CaseNotificationSubscription, CaseStatus, StageEvent
+from ..models import (
+    AuditEvent,
+    Case,
+    CaseBlocker,
+    CaseExternalDependency,
+    CaseNotificationSubscription,
+    CaseStatus,
+    NotificationDelivery,
+    StageEvent,
+    Document,
+)
 from ..schemas import (
     AuditEventOut,
     CaseBlockerCreate,
     CaseBlockerOut,
     CaseBlockerUpdate,
+    CaseExternalDependencyCreate,
+    CaseExternalDependencyOut,
+    CaseExternalDependencyUpdate,
     CaseNotificationSubscriptionCreate,
     CaseNotificationSubscriptionOut,
     CaseNotificationSubscriptionUpdate,
     CaseStatusChangeRequest,
     CaseStatusChangeResponse,
+    NotificationDeliveryOut,
+    NotificationReliabilitySummary,
     WorkQueueItem,
     WorkQueueResponse,
 )
@@ -35,6 +50,29 @@ BLOCKER_WRITE_ROLES = {"ADMIN", "OPS_MANAGER", "REVIEWER"}
 STATUS_UPDATE_ROLES = {"ADMIN", "OPS_MANAGER", "CASE_MANAGER", "EXEC", "REVIEWER"}
 VALID_BLOCKER_TYPES = {"MISSING_DOCUMENTS", "DISPUTE", "THIRD_PARTY_DELAY", "MASTER_OFFICE_QUERY", "OTHER"}
 VALID_BLOCKER_STATUS = {"OPEN", "RESOLVED"}
+VALID_EXTERNAL_DEPENDENCY_TYPES = {"MASTERS_OFFICE"}
+VALID_EXTERNAL_DEPENDENCY_STATUS = {"OPEN", "IN_PROGRESS", "RESOLVED"}
+STAGE_FLOW = [
+    "INTAKE",
+    "DEATH_REG",
+    "EXEC_APPT",
+    "DOC_COLLECTION",
+    "DOC_VERIFICATION",
+    "DOCS_SUB",
+    "MASTER_REVIEW",
+    "PUBLIC_NOTICE",
+    "ASSET_VAL",
+    "LIQUIDATION",
+    "DISTRIBUTION",
+    "FINALISATION",
+    "CLOSURE",
+]
+STAGE_ALIASES = {
+    "FINALIZATION": "FINALISATION",
+    "FINAL": "FINALISATION",
+    "CLOSE": "CLOSURE",
+    "DOC_SUB": "DOCS_SUB",
+}
 
 EXPECTED_STAGE_DAYS: dict[str, int] = {
     "INTAKE": 7,
@@ -73,6 +111,61 @@ def _sla_state(days_in_stage: int, expected_days: int) -> str:
     if days_in_stage <= int(expected_days * 1.5):
         return "amber"
     return "red"
+
+
+def _normalize_stage(stage: str | None) -> str:
+    if not stage:
+        return ""
+    normalized = stage.upper().strip()
+    if normalized in STAGE_ALIASES:
+        return STAGE_ALIASES[normalized]
+    return normalized
+
+
+def _validate_stage_transition(current_stage: str | None, next_stage: str) -> None:
+    current = _normalize_stage(current_stage)
+    target = _normalize_stage(next_stage)
+    if not target:
+        raise http_error(400, "bad_request", "current_stage_code is required.")
+    if not current or current == target:
+        return
+    if current not in STAGE_FLOW or target not in STAGE_FLOW:
+        return
+    current_idx = STAGE_FLOW.index(current)
+    target_idx = STAGE_FLOW.index(target)
+    if target_idx > current_idx + 1:
+        raise http_error(
+            409,
+            "invalid_stage_transition",
+            f"Illegal stage transition from {current} to {target}. Move to the immediate next stage only.",
+        )
+
+
+def _validate_closure_readiness(session: Session, case_ref: str) -> None:
+    open_blockers = int(
+        session.exec(
+            select(func.count()).select_from(CaseBlocker).where(CaseBlocker.case_ref == case_ref, CaseBlocker.status == "Open")
+        ).one()
+        or 0
+    )
+    if open_blockers:
+        raise http_error(409, "closure_gate_failed", "Case cannot close while open blockers exist.")
+
+    docs = session.exec(select(Document).where(Document.case_ref == case_ref)).all()
+    if not docs:
+        raise http_error(409, "closure_gate_failed", "Case cannot close without required document records.")
+    missing = [d.doc_type for d in docs if not d.is_received]
+    unverified = [d.doc_type for d in docs if d.is_received and d.verification_status != "Verified"]
+    if missing or unverified:
+        detail = (
+            "Case cannot close until all documents are received and verified. "
+            f"missing_docs={len(missing)} unverified_docs={len(unverified)}"
+        )
+        raise http_error(
+            409,
+            "closure_gate_failed",
+            detail,
+        )
 
 
 @router.get("/work-queue", response_model=WorkQueueResponse)
@@ -141,6 +234,7 @@ def list_blockers(case_ref: str, session: Session = Depends(get_session)):
             reason=row.reason,
             owner_user_key=row.owner_user_key,
             next_action=row.next_action,
+            due_date=row.due_date,
             status=row.status,
             created_at=row.created_at,
             resolved_at=row.resolved_at,
@@ -161,6 +255,8 @@ def create_blocker(
     case_row = session.get(Case, payload.case_ref)
     if not case_row:
         raise http_error(404, "not_found", "Case not found.")
+    if payload.due_date < date.today():
+        raise http_error(400, "bad_request", "due_date cannot be in the past.")
 
     row = CaseBlocker(
         case_ref=payload.case_ref,
@@ -168,6 +264,7 @@ def create_blocker(
         reason=payload.reason.strip(),
         owner_user_key=payload.owner_user_key.strip(),
         next_action=payload.next_action.strip(),
+        due_date=payload.due_date,
         status="Open",
     )
     session.add(row)
@@ -184,6 +281,7 @@ def create_blocker(
             "reason": row.reason,
             "owner_user_key": row.owner_user_key,
             "next_action": row.next_action,
+            "due_date": row.due_date.isoformat(),
             "status": row.status,
         },
         request_id=request_id_from_request(request),
@@ -206,6 +304,7 @@ def create_blocker(
         reason=row.reason,
         owner_user_key=row.owner_user_key,
         next_action=row.next_action,
+        due_date=row.due_date,
         status=row.status,
         created_at=row.created_at,
         resolved_at=row.resolved_at,
@@ -227,6 +326,7 @@ def update_blocker(
         "reason": row.reason,
         "owner_user_key": row.owner_user_key,
         "next_action": row.next_action,
+        "due_date": row.due_date.isoformat(),
         "status": row.status,
         "resolved_at": row.resolved_at.isoformat() if row.resolved_at else None,
     }
@@ -236,6 +336,10 @@ def update_blocker(
         row.owner_user_key = payload.owner_user_key.strip()
     if payload.next_action is not None:
         row.next_action = payload.next_action.strip()
+    if payload.due_date is not None:
+        if payload.due_date < date.today():
+            raise http_error(400, "bad_request", "due_date cannot be in the past.")
+        row.due_date = payload.due_date
     if payload.status is not None:
         status_upper = payload.status.upper().strip()
         if status_upper not in VALID_BLOCKER_STATUS:
@@ -259,6 +363,7 @@ def update_blocker(
             "reason": row.reason,
             "owner_user_key": row.owner_user_key,
             "next_action": row.next_action,
+            "due_date": row.due_date.isoformat(),
             "status": row.status,
             "resolved_at": row.resolved_at.isoformat() if row.resolved_at else None,
         },
@@ -282,6 +387,7 @@ def update_blocker(
         reason=row.reason,
         owner_user_key=row.owner_user_key,
         next_action=row.next_action,
+        due_date=row.due_date,
         status=row.status,
         created_at=row.created_at,
         resolved_at=row.resolved_at,
@@ -316,8 +422,9 @@ def audit_case(case_ref: str, session: Session = Depends(get_session)):
 @router.post("/notifications/subscriptions", response_model=CaseNotificationSubscriptionOut)
 def create_notification_subscription(
     payload: CaseNotificationSubscriptionCreate,
+    request: Request,
     session: Session = Depends(get_session),
-    _user=Depends(require_roles(STATUS_UPDATE_ROLES)),
+    user=Depends(require_roles(STATUS_UPDATE_ROLES)),
 ):
     case_row = session.get(Case, payload.case_ref)
     if not case_row:
@@ -330,9 +437,21 @@ def create_notification_subscription(
         )
     ).first()
     if existing:
+        before_obj = {"is_active": existing.is_active, "full_name": existing.full_name}
         existing.is_active = True
         existing.full_name = payload.full_name
         session.add(existing)
+        log_audit_event(
+            session,
+            actor_user_key=user.user_key,
+            action="notification.subscription.update",
+            entity_type="CaseNotificationSubscription",
+            entity_id=str(existing.id),
+            case_ref=existing.case_ref,
+            before_obj=before_obj,
+            after_obj={"is_active": existing.is_active, "full_name": existing.full_name, "email": existing.email},
+            request_id=request_id_from_request(request),
+        )
         session.commit()
         session.refresh(existing)
         return CaseNotificationSubscriptionOut(
@@ -351,6 +470,17 @@ def create_notification_subscription(
         is_active=True,
     )
     session.add(row)
+    session.flush()
+    log_audit_event(
+        session,
+        actor_user_key=user.user_key,
+        action="notification.subscription.create",
+        entity_type="CaseNotificationSubscription",
+        entity_id=str(row.id),
+        case_ref=row.case_ref,
+        after_obj={"is_active": row.is_active, "full_name": row.full_name, "email": row.email},
+        request_id=request_id_from_request(request),
+    )
     session.commit()
     session.refresh(row)
     return CaseNotificationSubscriptionOut(
@@ -390,17 +520,30 @@ def list_notification_subscriptions(
 def update_notification_subscription(
     subscription_id: int,
     payload: CaseNotificationSubscriptionUpdate,
+    request: Request,
     session: Session = Depends(get_session),
-    _user=Depends(require_roles(STATUS_UPDATE_ROLES)),
+    user=Depends(require_roles(STATUS_UPDATE_ROLES)),
 ):
     row = session.get(CaseNotificationSubscription, subscription_id)
     if not row:
         raise http_error(404, "not_found", "Subscription not found.")
+    before_obj = {"is_active": row.is_active, "full_name": row.full_name}
     if payload.is_active is not None:
         row.is_active = payload.is_active
     if payload.full_name is not None:
         row.full_name = payload.full_name
     session.add(row)
+    log_audit_event(
+        session,
+        actor_user_key=user.user_key,
+        action="notification.subscription.update",
+        entity_type="CaseNotificationSubscription",
+        entity_id=str(row.id),
+        case_ref=row.case_ref,
+        before_obj=before_obj,
+        after_obj={"is_active": row.is_active, "full_name": row.full_name, "email": row.email},
+        request_id=request_id_from_request(request),
+    )
     session.commit()
     session.refresh(row)
     return CaseNotificationSubscriptionOut(
@@ -410,6 +553,213 @@ def update_notification_subscription(
         full_name=row.full_name,
         is_active=row.is_active,
         created_at=row.created_at,
+    )
+
+
+@router.get("/notifications/deliveries/{case_ref}", response_model=list[NotificationDeliveryOut])
+def list_notification_deliveries(
+    case_ref: str,
+    session: Session = Depends(get_session),
+):
+    rows = session.exec(
+        select(NotificationDelivery)
+        .where(NotificationDelivery.case_ref == case_ref)
+        .order_by(NotificationDelivery.sent_at.desc())
+        .limit(200)
+    ).all()
+    return [
+        NotificationDeliveryOut(
+            id=row.id,
+            case_ref=row.case_ref,
+            subscription_email=row.subscription_email,
+            event_type=row.event_type,
+            subject=row.subject,
+            status=row.status,
+            error_detail=row.error_detail,
+            request_id=row.request_id,
+            sent_at=row.sent_at,
+        )
+        for row in rows
+    ]
+
+
+@router.get("/notifications/reliability", response_model=NotificationReliabilitySummary)
+def notification_reliability(session: Session = Depends(get_session)):
+    rows = session.exec(
+        select(NotificationDelivery.status, func.count())
+        .group_by(NotificationDelivery.status)
+    ).all()
+    counts = {status.lower().strip(): int(count) for status, count in rows}
+    sent = counts.get("sent", 0)
+    failed = counts.get("failed", 0)
+    skipped = counts.get("skipped", 0)
+    total = sum(counts.values())
+    return NotificationReliabilitySummary(total=total, sent=sent, failed=failed, skipped=skipped)
+
+
+@router.post("/masters-dependencies", response_model=CaseExternalDependencyOut)
+def create_masters_dependency(
+    payload: CaseExternalDependencyCreate,
+    request: Request,
+    session: Session = Depends(get_session),
+    user=Depends(require_roles(BLOCKER_WRITE_ROLES)),
+):
+    case_row = session.get(Case, payload.case_ref)
+    if not case_row:
+        raise http_error(404, "not_found", "Case not found.")
+    dep_type = payload.dependency_type.upper().strip()
+    status = payload.status.upper().strip()
+    if dep_type not in VALID_EXTERNAL_DEPENDENCY_TYPES:
+        raise http_error(400, "bad_request", f"Invalid dependency_type. Use one of {sorted(VALID_EXTERNAL_DEPENDENCY_TYPES)}")
+    if status not in VALID_EXTERNAL_DEPENDENCY_STATUS:
+        raise http_error(400, "bad_request", f"Invalid status. Use one of {sorted(VALID_EXTERNAL_DEPENDENCY_STATUS)}")
+    if payload.next_follow_up_due < date.today():
+        raise http_error(400, "bad_request", "next_follow_up_due cannot be in the past.")
+
+    row = CaseExternalDependency(
+        case_ref=payload.case_ref,
+        dependency_type=dep_type,
+        owner_user_key=payload.owner_user_key.strip(),
+        status=status,
+        reference_no=(payload.reference_no or "").strip() or None,
+        last_contacted_at=payload.last_contacted_at,
+        next_follow_up_due=payload.next_follow_up_due,
+        notes=payload.notes.strip(),
+    )
+    session.add(row)
+    session.flush()
+    log_audit_event(
+        session,
+        actor_user_key=user.user_key,
+        action="masters_dependency.create",
+        entity_type="CaseExternalDependency",
+        entity_id=str(row.id),
+        case_ref=row.case_ref,
+        after_obj={
+            "dependency_type": row.dependency_type,
+            "owner_user_key": row.owner_user_key,
+            "status": row.status,
+            "reference_no": row.reference_no,
+            "next_follow_up_due": row.next_follow_up_due.isoformat(),
+        },
+        request_id=request_id_from_request(request),
+    )
+    session.commit()
+    session.refresh(row)
+    return CaseExternalDependencyOut(
+        id=row.id,
+        case_ref=row.case_ref,
+        dependency_type=row.dependency_type,
+        owner_user_key=row.owner_user_key,
+        status=row.status,
+        reference_no=row.reference_no,
+        last_contacted_at=row.last_contacted_at,
+        next_follow_up_due=row.next_follow_up_due,
+        notes=row.notes,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+@router.get("/masters-dependencies/{case_ref}", response_model=list[CaseExternalDependencyOut])
+def list_masters_dependencies(
+    case_ref: str,
+    session: Session = Depends(get_session),
+):
+    rows = session.exec(
+        select(CaseExternalDependency)
+        .where(CaseExternalDependency.case_ref == case_ref)
+        .order_by(CaseExternalDependency.updated_at.desc())
+    ).all()
+    return [
+        CaseExternalDependencyOut(
+            id=row.id,
+            case_ref=row.case_ref,
+            dependency_type=row.dependency_type,
+            owner_user_key=row.owner_user_key,
+            status=row.status,
+            reference_no=row.reference_no,
+            last_contacted_at=row.last_contacted_at,
+            next_follow_up_due=row.next_follow_up_due,
+            notes=row.notes,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
+        for row in rows
+    ]
+
+
+@router.patch("/masters-dependencies/{dependency_id}", response_model=CaseExternalDependencyOut)
+def update_masters_dependency(
+    dependency_id: int,
+    payload: CaseExternalDependencyUpdate,
+    request: Request,
+    session: Session = Depends(get_session),
+    user=Depends(require_roles(BLOCKER_WRITE_ROLES)),
+):
+    row = session.get(CaseExternalDependency, dependency_id)
+    if not row:
+        raise http_error(404, "not_found", "Dependency not found.")
+    before_obj = {
+        "owner_user_key": row.owner_user_key,
+        "status": row.status,
+        "reference_no": row.reference_no,
+        "next_follow_up_due": row.next_follow_up_due.isoformat(),
+        "last_contacted_at": row.last_contacted_at.isoformat() if row.last_contacted_at else None,
+        "notes": row.notes,
+    }
+    if payload.owner_user_key is not None:
+        row.owner_user_key = payload.owner_user_key.strip()
+    if payload.status is not None:
+        status = payload.status.upper().strip()
+        if status not in VALID_EXTERNAL_DEPENDENCY_STATUS:
+            raise http_error(400, "bad_request", f"Invalid status. Use one of {sorted(VALID_EXTERNAL_DEPENDENCY_STATUS)}")
+        row.status = status
+    if payload.reference_no is not None:
+        row.reference_no = payload.reference_no.strip() or None
+    if payload.last_contacted_at is not None:
+        row.last_contacted_at = payload.last_contacted_at
+    if payload.next_follow_up_due is not None:
+        if payload.next_follow_up_due < date.today():
+            raise http_error(400, "bad_request", "next_follow_up_due cannot be in the past.")
+        row.next_follow_up_due = payload.next_follow_up_due
+    if payload.notes is not None:
+        row.notes = payload.notes.strip()
+    row.updated_at = datetime.now(timezone.utc)
+
+    session.add(row)
+    log_audit_event(
+        session,
+        actor_user_key=user.user_key,
+        action="masters_dependency.update",
+        entity_type="CaseExternalDependency",
+        entity_id=str(row.id),
+        case_ref=row.case_ref,
+        before_obj=before_obj,
+        after_obj={
+            "owner_user_key": row.owner_user_key,
+            "status": row.status,
+            "reference_no": row.reference_no,
+            "next_follow_up_due": row.next_follow_up_due.isoformat(),
+            "last_contacted_at": row.last_contacted_at.isoformat() if row.last_contacted_at else None,
+            "notes": row.notes,
+        },
+        request_id=request_id_from_request(request),
+    )
+    session.commit()
+    session.refresh(row)
+    return CaseExternalDependencyOut(
+        id=row.id,
+        case_ref=row.case_ref,
+        dependency_type=row.dependency_type,
+        owner_user_key=row.owner_user_key,
+        status=row.status,
+        reference_no=row.reference_no,
+        last_contacted_at=row.last_contacted_at,
+        next_follow_up_due=row.next_follow_up_due,
+        notes=row.notes,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
     )
 
 
@@ -425,18 +775,22 @@ def update_case_status(
     if not case_row:
         raise http_error(404, "not_found", "Case not found.")
     status_row = session.get(CaseStatus, case_ref)
+    next_stage = _normalize_stage(payload.current_stage_code)
     if not status_row:
-        status_row = CaseStatus(case_ref=case_ref, current_stage_code=payload.current_stage_code.upper().strip(), is_closed=False, last_updated=date.today())
+        status_row = CaseStatus(case_ref=case_ref, current_stage_code=next_stage, is_closed=False, last_updated=date.today())
         session.add(status_row)
         before_obj = None
     else:
+        _validate_stage_transition(status_row.current_stage_code, next_stage)
         before_obj = {
             "current_stage_code": status_row.current_stage_code,
             "is_closed": status_row.is_closed,
             "last_updated": status_row.last_updated.isoformat(),
         }
-        status_row.current_stage_code = payload.current_stage_code.upper().strip()
+        status_row.current_stage_code = next_stage
     if payload.is_closed is not None:
+        if payload.is_closed:
+            _validate_closure_readiness(session, case_ref)
         status_row.is_closed = payload.is_closed
     status_row.last_updated = date.today()
     session.add(status_row)
