@@ -7,14 +7,18 @@ import sys
 import pytest
 from fastapi.testclient import TestClient
 
+backend_root = Path(__file__).resolve().parents[1]
+if str(backend_root) not in sys.path:
+    sys.path.insert(0, str(backend_root))
+
+# Force tests to import local backend app package, not any installed "app" package.
+for module_name in list(sys.modules):
+    if module_name == "app" or module_name.startswith("app."):
+        sys.modules.pop(module_name, None)
+
 
 @pytest.fixture()
 def client(tmp_path: Path):
-    backend_root = Path(__file__).resolve().parents[1]
-    if str(backend_root) not in sys.path:
-        sys.path.insert(0, str(backend_root))
-    sys.modules.pop("app", None)
-
     db_path = tmp_path / "estateops_test.db"
     os.environ["ENV"] = "local"
     os.environ["DATABASE_URL"] = f"sqlite:///{db_path.as_posix()}"
@@ -22,6 +26,10 @@ def client(tmp_path: Path):
     os.environ["AUTO_SEED_ON_STARTUP"] = "false"
     os.environ["RESET_DB_ON_STARTUP"] = "true"
     os.environ["ALLOW_DEMO_USERS"] = "true"
+    os.environ["PUBLIC_TRACKING_ENABLED"] = "true"
+    os.environ["PUBLIC_TRACKING_REQUIRE_PIN"] = "false"
+    os.environ["PUBLIC_TRACKING_PIN_SALT"] = "local-public-track-salt"
+    os.environ["PUBLIC_TRACKING_RATE_LIMIT_PER_MINUTE"] = "30"
     os.environ["SEED_DATA_ZIP"] = str(tmp_path / "missing-seed.zip")
 
     from app.main import app
