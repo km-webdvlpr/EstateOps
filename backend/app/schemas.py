@@ -1,0 +1,234 @@
+from __future__ import annotations
+
+from datetime import date
+
+from pydantic import BaseModel, Field
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    role: str
+    org: str
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=3)
+    password: str = Field(min_length=4)
+
+
+class MeResponse(BaseModel):
+    user_key: str
+    display_name: str
+    role: str
+    org: str
+
+
+class CaseListItem(BaseModel):
+    case_ref: str
+    opened_date: date
+    province: str
+    city: str
+    channel: str
+    estate_value_band: str
+    priority: str
+    source_system: str
+    current_stage_code: str
+    is_closed: bool
+    risk_score: int | None = None
+
+
+class CaseListResponse(BaseModel):
+    items: list[CaseListItem]
+    total: int
+    limit: int
+    offset: int
+
+
+class CaseDetail(BaseModel):
+    case_ref: str
+    opened_date: date
+    province: str
+    city: str
+    channel: str
+    estate_value_band: str
+    marital_status: str
+    has_will: bool
+    dispute_flag: bool
+    low_liquidity_flag: bool
+    informal_docs_flag: bool
+    assigned_case_manager_user_key: str
+    assigned_executor_user_key: str
+    priority: str
+    source_system: str
+
+
+class StageEventOut(BaseModel):
+    stage_code: str
+    stage_name: str
+    stage_start_date: date
+    stage_end_date: date
+    duration_days: int
+    assigned_user_key: str
+    master_office_involved: bool
+
+
+class DocumentOut(BaseModel):
+    stage_code: str
+    doc_type: str
+    is_received: bool
+    verification_status: str
+    rejection_reason: str | None = None
+
+
+class AverageStageDurationItem(BaseModel):
+    stage_code: str
+    avg_duration_days: float
+
+
+class StuckCaseItem(BaseModel):
+    case_ref: str
+    current_stage_code: str
+    cycle_time_days: int
+    risk_score: int
+
+
+class DocumentCompletenessSummary(BaseModel):
+    total_docs: int
+    received_docs: int
+    verified_docs: int
+    missing_docs: int
+    completeness_ratio: float
+
+
+class MastersMetrics(BaseModel):
+    cases_with_masters_touchpoint: int
+    avg_masters_touchpoints: float
+    high_friction_cases: int
+
+
+class PortfolioAnalytics(BaseModel):
+    backlog_by_stage: dict[str, int]
+    avg_stage_durations: list[AverageStageDurationItem]
+    stuck_cases: list[StuckCaseItem]
+    doc_completeness: DocumentCompletenessSummary
+    masters_metrics: MastersMetrics
+
+
+class TrendPoint(BaseModel):
+    week_start: date
+    avg_cycle_time: float | None = None
+    avg_master_review_days: float | None = None
+    new_cases_count: int = 0
+    closed_cases_count: int = 0
+
+
+class TrendsResponse(BaseModel):
+    items: list[TrendPoint]
+
+
+class RiskDistributionItem(BaseModel):
+    risk_band: str
+    province: str
+    source_system: str
+    executor: str
+    count: int
+
+
+class RiskDistributionResponse(BaseModel):
+    items: list[RiskDistributionItem]
+
+
+class ExecutorPerformanceItem(BaseModel):
+    executor_name: str
+    active_cases: int
+    avg_cycle_time: float
+    high_risk_pct: float
+    sla_breach_pct: float
+
+
+class ExecutorPerformanceResponse(BaseModel):
+    items: list[ExecutorPerformanceItem]
+
+
+class AdvancedStuckCaseItem(BaseModel):
+    case_ref: str
+    stage: str
+    days_in_stage: int
+    expected_days: int
+    risk_score: int
+
+
+class StuckCasesResponse(BaseModel):
+    items: list[AdvancedStuckCaseItem]
+
+
+class BottleneckHeatmapItem(BaseModel):
+    stage: str
+    avg_days: float
+    expected_days: int
+    pressure_ratio: float
+
+
+class BottleneckHeatmapResponse(BaseModel):
+    items: list[BottleneckHeatmapItem]
+
+
+class ExecutorPerformanceSummary(BaseModel):
+    median_cycle_time: float
+    average_cycle_time: float
+    sla_breach_rate: float
+    high_risk_rate: float
+    total_executors: int
+
+
+class ExecutorPerformanceInsightsResponse(BaseModel):
+    items: list[ExecutorPerformanceItem]
+    summary: ExecutorPerformanceSummary
+    available_provinces: list[str]
+    available_source_systems: list[str]
+    available_risk_bands: list[str]
+
+
+class PublicTrackCaseSummary(BaseModel):
+    case_ref: str
+    province: str
+    opened_date: date
+
+
+class PublicStageEventOut(BaseModel):
+    stage_code: str
+    stage_name: str
+    stage_start_date: date
+    stage_end_date: date
+    duration_days: int
+    master_office_involved: bool
+
+
+class PublicDocumentOut(BaseModel):
+    stage_code: str
+    doc_type: str
+    is_received: bool
+    verification_status: str
+
+
+class PublicTrackResponse(BaseModel):
+    case: PublicTrackCaseSummary
+    current_stage: str
+    is_closed: bool
+    stages: list[PublicStageEventOut]
+    documents: list[PublicDocumentOut]
+
+
+class ReadyResponse(BaseModel):
+    status: str
+    db_connected: bool
+    seeded: bool
+    case_count: int
+
+
+class PublicMastersPerformanceResponse(BaseModel):
+    avg_master_stage_durations: list[AverageStageDurationItem]
+    master_backlog_distribution: dict[str, int]
+    weekly_master_review_trend: list[TrendPoint]
+    stuck_count: int

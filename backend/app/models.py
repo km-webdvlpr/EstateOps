@@ -1,0 +1,102 @@
+from __future__ import annotations
+from typing import Optional
+from datetime import date
+from sqlmodel import SQLModel, Field, Index
+
+class User(SQLModel, table=True):
+    __tablename__ = "users"
+    user_key: str = Field(primary_key=True, index=True)
+    display_name: str
+    role: str = Field(index=True)
+    org: str
+    province: Optional[str] = None
+    city: Optional[str] = None
+    active: bool = True
+    created_at: Optional[date] = None
+    username: str = Field(index=True, unique=True)
+    password_hash: str
+
+class Case(SQLModel, table=True):
+    __tablename__ = "cases"
+    case_ref: str = Field(primary_key=True, index=True)
+    opened_date: date = Field(index=True)
+    province: str = Field(index=True)
+    city: str
+    channel: str = Field(index=True)
+    estate_value_band: str = Field(index=True)
+    marital_status: str
+    has_will: bool = False
+    dispute_flag: bool = False
+    low_liquidity_flag: bool = False
+    informal_docs_flag: bool = False
+    assigned_case_manager_user_key: str = Field(index=True)
+    assigned_executor_user_key: str = Field(index=True)
+    priority: str = Field(index=True)
+    source_system: str = Field(index=True)
+
+class Beneficiary(SQLModel, table=True):
+    __tablename__ = "beneficiaries"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    case_ref: str = Field(index=True)
+    beneficiary_ref: str = Field(index=True)
+    display_name: str
+    relationship: str
+    is_minor: bool = False
+    contact_channel_pref: str
+
+class StageEvent(SQLModel, table=True):
+    __tablename__ = "stage_events"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    case_ref: str = Field(index=True)
+    stage_code: str = Field(index=True)
+    stage_name: str
+    stage_start_date: date = Field(index=True)
+    stage_end_date: date = Field(index=True)
+    duration_days: int
+    status: str
+    assigned_user_key: str = Field(index=True)
+    master_office_involved: bool = False
+
+class CaseStatus(SQLModel, table=True):
+    __tablename__ = "case_status"
+    case_ref: str = Field(primary_key=True, index=True)
+    current_stage_code: str = Field(index=True)
+    is_closed: bool = False
+    last_updated: date = Field(index=True)
+
+class Document(SQLModel, table=True):
+    __tablename__ = "documents"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    case_ref: str = Field(index=True)
+    stage_code: str = Field(index=True)
+    doc_type: str = Field(index=True)
+    is_received: bool = False
+    received_date: Optional[date] = None
+    verification_status: str = Field(default="Not Verified", index=True)
+    rejection_reason: Optional[str] = None
+
+class Cost(SQLModel, table=True):
+    __tablename__ = "costs"
+    case_ref: str = Field(primary_key=True, index=True)
+    estimated_estate_value: float
+    executor_fee_estimate: float
+    vat_estimate: float
+    admin_costs_estimate: float
+    memorial_costs_estimate: float
+    total_cost_estimate: float
+    currency: str = "ZAR"
+
+class KpiSnapshot(SQLModel, table=True):
+    __tablename__ = "kpi_snapshot"
+    case_ref: str = Field(primary_key=True, index=True)
+    cycle_time_days: int = Field(index=True)
+    doc_completeness_ratio: float = Field(index=True)
+    masters_touchpoints: int = Field(index=True)
+    dispute_flag: bool = False
+    low_liquidity_flag: bool = False
+    informal_docs_flag: bool = False
+    source_system: str = Field(index=True)
+    risk_score: int = Field(index=True)
+
+Index("ix_stage_case_stage", StageEvent.case_ref, StageEvent.stage_code)
+Index("ix_doc_case_stage", Document.case_ref, Document.stage_code)

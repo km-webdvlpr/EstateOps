@@ -1,13 +1,16 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from sqlmodel import SQLModel, Session
+from sqlmodel import SQLModel, Session, select, func
 
 from .core.config import settings
 from .core.observability import register_observability
 from .db import engine, init_db
-from .routers import analytics, auth, cases, documents, stages
+from .models import Case
+from .routers import analytics, auth, cases, documents, public, stages
+from .schemas import ReadyResponse
 from .services.seed import ensure_demo_users, seed_from_zip
 
 @asynccontextmanager
@@ -54,8 +57,34 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/ready", response_model=ReadyResponse)
+def ready():
+    try:
+        with Session(engine) as session:
+            case_count = int(session.exec(select(func.count()).select_from(Case)).one() or 0)
+        seeded = case_count > 0
+        if not seeded:
+            return JSONResponse(
+                status_code=503,
+                content=ReadyResponse(
+                    status="not_ready",
+                    db_connected=True,
+                    seeded=False,
+                    case_count=case_count,
+                ).model_dump(),
+            )
+        return ReadyResponse(status="ready", db_connected=True, seeded=seeded, case_count=case_count)
+    except Exception:
+        return JSONResponse(
+            status_code=503,
+            content=ReadyResponse(status="not_ready", db_connected=False, seeded=False, case_count=0).model_dump(),
+        )
+
+
 app.include_router(auth.router)
 app.include_router(cases.router)
 app.include_router(stages.router)
 app.include_router(documents.router)
 app.include_router(analytics.router)
+if settings.public_tracking_enabled:
+    app.include_router(public.router)

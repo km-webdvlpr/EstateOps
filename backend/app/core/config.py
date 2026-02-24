@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     jwt_alg: str = Field(default="HS256", alias="JWT_ALG")
     access_token_expire_minutes: int = Field(default=480, alias="ACCESS_TOKEN_EXPIRE_MINUTES")
     allow_demo_users: bool = Field(default=False, alias="ALLOW_DEMO_USERS")
+    public_tracking_enabled: bool = Field(default=True, alias="PUBLIC_TRACKING_ENABLED")
+    public_tracking_require_pin: bool = Field(default=False, alias="PUBLIC_TRACKING_REQUIRE_PIN")
+    public_tracking_pin_salt: str = Field(default="local-public-track-salt", alias="PUBLIC_TRACKING_PIN_SALT")
+    public_tracking_rate_limit_per_minute: int = Field(default=30, alias="PUBLIC_TRACKING_RATE_LIMIT_PER_MINUTE")
 
     database_url: str = Field(
         default="postgresql+psycopg://postgres:postgres@db:5432/estateops",
@@ -33,6 +37,15 @@ class Settings(BaseSettings):
     def validate_jwt_secret(self):
         if self.env.lower() != "local" and self.jwt_secret == LOCAL_DEV_JWT_SECRET:
             raise ValueError("JWT_SECRET must be set to a non-default value outside local environment.")
+        if self.env.lower() != "local":
+            if self.allow_demo_users:
+                raise ValueError("ALLOW_DEMO_USERS must be false outside local environment.")
+            if self.auto_seed_on_startup:
+                raise ValueError("AUTO_SEED_ON_STARTUP must be false outside local environment.")
+            if self.reset_db_on_startup:
+                raise ValueError("RESET_DB_ON_STARTUP must be false outside local environment.")
+            if self.public_tracking_enabled and not self.public_tracking_require_pin:
+                raise ValueError("PUBLIC_TRACKING_REQUIRE_PIN must be true when public tracking is enabled outside local.")
         return self
 
     @property
