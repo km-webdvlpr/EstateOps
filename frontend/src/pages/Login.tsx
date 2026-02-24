@@ -41,47 +41,47 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6">
-      <div className="w-full max-w-md rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow">
-        <div className="text-2xl font-semibold tracking-tight">Sign in</div>
+    <div className="login-page">
+      <div className="login-card">
+        <div className="login-title">Sign in</div>
         {allowDemoUsers && (
-          <div className="mt-1 text-sm text-neutral-400">
+          <div className="login-demo-hint">
             Local demo password: <span className="font-mono">Password123!</span>
           </div>
         )}
 
-        <form onSubmit={onSubmit} className="mt-6 space-y-4">
+        <form onSubmit={onSubmit} className="login-form">
           <div>
-            <label className="text-sm text-neutral-300">Username</label>
+            <label className="login-label">Username</label>
             <input
-              className="mt-1 w-full rounded-xl bg-neutral-950 border border-neutral-800 px-3 py-2 outline-none focus:border-neutral-600"
+              className="login-input"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
             />
           </div>
 
           <div>
-            <label className="text-sm text-neutral-300">Password</label>
+            <label className="login-label">Password</label>
             <input
               type="password"
-              className="mt-1 w-full rounded-xl bg-neutral-950 border border-neutral-800 px-3 py-2 outline-none focus:border-neutral-600"
+              className="login-input"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
           </div>
 
-          {err && <div className="text-sm text-red-400">{err}</div>}
+          {err && <div className="login-error">{err}</div>}
 
           <button
             disabled={loading}
-            className="w-full rounded-xl bg-neutral-100 text-neutral-900 font-semibold py-2 disabled:opacity-60"
+            className="login-submit"
           >
             {loading ? "Signing in..." : "Sign in"}
           </button>
         </form>
 
-        {allowDemoUsers && <div className="mt-4 text-xs text-neutral-500">Local demo users include analyst and admin.</div>}
-        <div className="mt-2 text-xs text-neutral-500">
+        {allowDemoUsers && <div className="login-footer">Local demo users include analyst and admin.</div>}
+        <div className="login-footer">
           Family case updates: <Link to="/track">Track a case</Link>
         </div>
       </div>
