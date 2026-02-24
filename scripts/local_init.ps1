@@ -39,6 +39,12 @@ if (-not $login.access_token) {
   throw "Login smoke failed"
 }
 
+$headers = @{ Authorization = "Bearer $($login.access_token)" }
+$analytics = Invoke-RestMethod -Method Get -Uri http://localhost:8012/analytics/operations-control-tower -Headers $headers
+if ($null -eq $analytics.total_active_cases) {
+  throw "Analytics smoke failed"
+}
+
 Write-Host "Done."
 Write-Host "Frontend: http://localhost:5178"
 Write-Host "Backend:  http://localhost:8012"
