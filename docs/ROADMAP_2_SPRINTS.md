@@ -35,3 +35,13 @@ Goal: improve operational outcomes without expanding security scope.
 12. Request-ID structured logging enabled.
 13. Unified error schema verified.
 14. Staging hardening rehearsal documented.
+
+## Immediate TODO (Accepted Hidden P0 - Execute Now)
+1. Enforce case stage transition integrity server-side.
+2. Add SLA clock correctness tests for p50/p90 and RAG breach logic.
+3. Add Master's Office dependency ledger (owner, follow-up due, reference, status).
+4. Require blocker ownership fields (`owner_user_key`, `next_action`, `due_date`).
+5. Expand immutable audit events for all sensitive case/document/status mutations.
+6. Add notification reliability checks (sent/failed visibility, no silent failures).
+7. Add mandatory readiness gates before case closure.
+8. Add one-command pilot readiness smoke (`up + health + auth + analytics`).
