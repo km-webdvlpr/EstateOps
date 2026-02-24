@@ -174,6 +174,48 @@ class BottleneckHeatmapResponse(BaseModel):
     items: list[BottleneckHeatmapItem]
 
 
+class BacklogRagSummary(BaseModel):
+    total: int
+    green: int
+    amber: int
+    red: int
+
+
+class StageAgingSummaryItem(BaseModel):
+    stage_code: str
+    case_count: int
+    expected_days: int
+    p50_days: float
+    p90_days: float
+    breach_rate: float
+
+
+class BlockerBurdenItem(BaseModel):
+    blocker_type: str
+    open_count: int
+    aged_over_14: int
+    aged_over_30: int
+
+
+class AtRiskCaseNowItem(BaseModel):
+    case_ref: str
+    current_stage_code: str
+    days_in_stage: int
+    expected_days: int
+    risk_score: int
+    open_blockers: int
+    rag_state: str
+
+
+class OperationsControlTowerResponse(BaseModel):
+    generated_at: datetime
+    total_active_cases: int
+    backlog_rag: BacklogRagSummary
+    stage_aging: list[StageAgingSummaryItem]
+    blocker_burden: list[BlockerBurdenItem]
+    at_risk_cases: list[AtRiskCaseNowItem]
+
+
 class ExecutorPerformanceSummary(BaseModel):
     median_cycle_time: float
     average_cycle_time: float

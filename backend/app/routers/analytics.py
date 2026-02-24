@@ -1,18 +1,21 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from statistics import median
 
 from fastapi import APIRouter, Depends, Query
 from sqlmodel import Session, func, select
 
 from ..db import get_session
-from ..models import Case, CaseStatus, Document, KpiSnapshot, StageEvent, User
+from ..models import Case, CaseBlocker, CaseStatus, Document, KpiSnapshot, StageEvent, User
 from ..services.authz import require_internal_user
 from ..schemas import (
     AdvancedStuckCaseItem,
+    AtRiskCaseNowItem,
     AverageStageDurationItem,
+    BacklogRagSummary,
+    BlockerBurdenItem,
     BottleneckHeatmapItem,
     BottleneckHeatmapResponse,
     DocumentCompletenessSummary,
@@ -21,9 +24,11 @@ from ..schemas import (
     ExecutorPerformanceSummary,
     ExecutorPerformanceResponse,
     MastersMetrics,
+    OperationsControlTowerResponse,
     PortfolioAnalytics,
     RiskDistributionItem,
     RiskDistributionResponse,
+    StageAgingSummaryItem,
     StuckCaseItem,
     StuckCasesResponse,
     TrendPoint,
@@ -121,6 +126,28 @@ def _derived_cycle_days_by_case(session: Session, case_refs: list[str]) -> dict[
         .group_by(StageEvent.case_ref)
     ).all()
     return {case_ref: int(total_days or 0) for case_ref, total_days in rows}
+
+
+def _percentile(values: list[int], percentile: float) -> float:
+    if not values:
+        return 0.0
+    if len(values) == 1:
+        return float(values[0])
+    sorted_values = sorted(values)
+    # Linear interpolation between closest ranks keeps output stable across sample sizes.
+    rank = (len(sorted_values) - 1) * percentile
+    lower = int(rank)
+    upper = min(lower + 1, len(sorted_values) - 1)
+    weight = rank - lower
+    return float(sorted_values[lower] * (1 - weight) + sorted_values[upper] * weight)
+
+
+def _rag_state(days_in_stage: int, expected_days: int) -> str:
+    if days_in_stage <= expected_days:
+        return "green"
+    if days_in_stage <= int(expected_days * 1.5):
+        return "amber"
+    return "red"
 
 
 @router.get("/portfolio", response_model=PortfolioAnalytics)
@@ -659,3 +686,141 @@ def bottleneck_heatmap(session: Session = Depends(get_session)):
 
     items.sort(key=lambda row: row.pressure_ratio, reverse=True)
     return BottleneckHeatmapResponse(items=items)
+
+
+@router.get("/operations-control-tower", response_model=OperationsControlTowerResponse)
+def operations_control_tower(session: Session = Depends(get_session)):
+    active_rows = session.exec(
+        select(
+            CaseStatus.case_ref,
+            CaseStatus.current_stage_code,
+            KpiSnapshot.risk_score,
+            Case.dispute_flag,
+            Case.low_liquidity_flag,
+            Case.informal_docs_flag,
+        )
+        .join(Case, Case.case_ref == CaseStatus.case_ref)
+        .join(KpiSnapshot, KpiSnapshot.case_ref == CaseStatus.case_ref, isouter=True)
+        .where(CaseStatus.is_closed == False)
+    ).all()
+
+    case_refs = [row[0] for row in active_rows]
+    latest_stage_start = _latest_stage_start_by_case(session, case_refs)
+
+    open_blocker_rows = session.exec(
+        select(CaseBlocker.case_ref, func.count())
+        .where(CaseBlocker.status == "Open")
+        .group_by(CaseBlocker.case_ref)
+    ).all()
+    open_blockers_by_case = {case_ref: int(count) for case_ref, count in open_blocker_rows}
+
+    blocker_rows = session.exec(
+        select(CaseBlocker.blocker_type, CaseBlocker.created_at)
+        .where(CaseBlocker.status == "Open")
+    ).all()
+
+    today = date.today()
+    rag_counts: dict[str, int] = {"green": 0, "amber": 0, "red": 0}
+    stage_days: dict[str, list[int]] = defaultdict(list)
+    stage_breaches: dict[str, int] = defaultdict(int)
+    at_risk: list[tuple[int, AtRiskCaseNowItem]] = []
+
+    for (
+        case_ref,
+        current_stage,
+        risk_score,
+        dispute_flag,
+        low_liquidity_flag,
+        informal_docs_flag,
+    ) in active_rows:
+        expected_days = _expected_days(current_stage)
+        stage_start = latest_stage_start.get(case_ref)
+        days_in_stage = max((today - stage_start).days, 0) if stage_start else 0
+        rag_state = _rag_state(days_in_stage, expected_days)
+        rag_counts[rag_state] += 1
+
+        stage_key = current_stage or "UNKNOWN"
+        stage_days[stage_key].append(days_in_stage)
+        if days_in_stage > expected_days:
+            stage_breaches[stage_key] += 1
+
+        derived_risk = _derived_risk_score(
+            dispute_flag=bool(dispute_flag),
+            low_liquidity_flag=bool(low_liquidity_flag),
+            informal_docs_flag=bool(informal_docs_flag),
+        )
+        risk_value = int(risk_score) if risk_score is not None else derived_risk
+        open_blockers = int(open_blockers_by_case.get(case_ref, 0))
+        overdue_days = max(days_in_stage - expected_days, 0)
+
+        if rag_state != "green" or risk_value >= 70 or open_blockers > 0:
+            severity = (overdue_days * 2) + risk_value + (open_blockers * 10)
+            at_risk.append(
+                (
+                    severity,
+                    AtRiskCaseNowItem(
+                        case_ref=case_ref,
+                        current_stage_code=stage_key,
+                        days_in_stage=days_in_stage,
+                        expected_days=expected_days,
+                        risk_score=risk_value,
+                        open_blockers=open_blockers,
+                        rag_state=rag_state,
+                    ),
+                )
+            )
+
+    stage_aging: list[StageAgingSummaryItem] = []
+    for stage_code, days_list in stage_days.items():
+        expected_days = _expected_days(stage_code)
+        case_count = len(days_list)
+        breach_count = stage_breaches.get(stage_code, 0)
+        stage_aging.append(
+            StageAgingSummaryItem(
+                stage_code=stage_code,
+                case_count=case_count,
+                expected_days=expected_days,
+                p50_days=round(_percentile(days_list, 0.5), 2),
+                p90_days=round(_percentile(days_list, 0.9), 2),
+                breach_rate=round((breach_count / case_count) * 100, 2) if case_count else 0.0,
+            )
+        )
+    stage_aging.sort(key=lambda row: (row.breach_rate, row.p90_days, row.case_count), reverse=True)
+
+    blocker_buckets: dict[str, dict[str, int]] = defaultdict(lambda: {"open_count": 0, "aged_over_14": 0, "aged_over_30": 0})
+    for blocker_type, created_at in blocker_rows:
+        bucket = blocker_buckets[blocker_type or "OTHER"]
+        bucket["open_count"] += 1
+        blocker_age_days = max((today - created_at.date()).days, 0)
+        if blocker_age_days > 14:
+            bucket["aged_over_14"] += 1
+        if blocker_age_days > 30:
+            bucket["aged_over_30"] += 1
+    blocker_burden = [
+        BlockerBurdenItem(
+            blocker_type=blocker_type,
+            open_count=values["open_count"],
+            aged_over_14=values["aged_over_14"],
+            aged_over_30=values["aged_over_30"],
+        )
+        for blocker_type, values in blocker_buckets.items()
+    ]
+    blocker_burden.sort(key=lambda row: (row.aged_over_30, row.open_count), reverse=True)
+
+    at_risk.sort(key=lambda entry: entry[0], reverse=True)
+    at_risk_cases = [row for _severity, row in at_risk[:25]]
+
+    total_active_cases = len(active_rows)
+    return OperationsControlTowerResponse(
+        generated_at=datetime.now(timezone.utc),
+        total_active_cases=total_active_cases,
+        backlog_rag=BacklogRagSummary(
+            total=total_active_cases,
+            green=rag_counts["green"],
+            amber=rag_counts["amber"],
+            red=rag_counts["red"],
+        ),
+        stage_aging=stage_aging[:12],
+        blocker_burden=blocker_burden[:10],
+        at_risk_cases=at_risk_cases,
+    )

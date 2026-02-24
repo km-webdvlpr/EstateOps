@@ -1,4 +1,5 @@
 import type {
+  OperationsControlTowerResponse,
   BottleneckHeatmapResponse,
   CaseDetail,
   CaseListResponse,
@@ -103,6 +104,8 @@ export const api = {
   },
   bottleneckHeatmap: (init?: RequestInit) => request<BottleneckHeatmapResponse>("/analytics/bottleneck-heatmap", init),
   stuckCases: (init?: RequestInit) => request<StuckCasesResponse>("/analytics/stuck-cases", init),
+  operationsControlTower: (init?: RequestInit) =>
+    request<OperationsControlTowerResponse>("/analytics/operations-control-tower", init),
   publicTrack: (caseRef: string, pin?: string, init?: RequestInit) => {
     const search = new URLSearchParams();
     if (pin) search.set("pin", pin);

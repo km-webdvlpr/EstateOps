@@ -167,6 +167,48 @@ export type BottleneckHeatmapResponse = {
   items: BottleneckHeatmapItem[];
 };
 
+export type BacklogRagSummary = {
+  total: number;
+  green: number;
+  amber: number;
+  red: number;
+};
+
+export type StageAgingSummaryItem = {
+  stage_code: string;
+  case_count: number;
+  expected_days: number;
+  p50_days: number;
+  p90_days: number;
+  breach_rate: number;
+};
+
+export type BlockerBurdenItem = {
+  blocker_type: string;
+  open_count: number;
+  aged_over_14: number;
+  aged_over_30: number;
+};
+
+export type AtRiskCaseNowItem = {
+  case_ref: string;
+  current_stage_code: string;
+  days_in_stage: number;
+  expected_days: number;
+  risk_score: number;
+  open_blockers: number;
+  rag_state: "green" | "amber" | "red";
+};
+
+export type OperationsControlTowerResponse = {
+  generated_at: string;
+  total_active_cases: number;
+  backlog_rag: BacklogRagSummary;
+  stage_aging: StageAgingSummaryItem[];
+  blocker_burden: BlockerBurdenItem[];
+  at_risk_cases: AtRiskCaseNowItem[];
+};
+
 export type PublicTrackCaseSummary = {
   case_ref: string;
   province: string;

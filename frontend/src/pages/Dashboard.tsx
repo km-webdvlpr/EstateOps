@@ -2,7 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, isAbortError } from "../api/client";
-import type { CaseDetail, CaseListItem, DocumentItem, PortfolioAnalytics, TrendPoint } from "../api/types";
+import type {
+  CaseDetail,
+  CaseListItem,
+  DocumentItem,
+  OperationsControlTowerResponse,
+  PortfolioAnalytics,
+  TrendPoint,
+} from "../api/types";
 import { Badge } from "../components/Badge";
 import { Card } from "../components/Card";
 import { CaseListItemCard } from "../components/CaseListItem";
@@ -65,6 +72,7 @@ export default function Dashboard() {
   const [portfolio, setPortfolio] = useState<PortfolioAnalytics | null>(null);
   const [trends, setTrends] = useState<TrendPoint[]>([]);
   const [stuckCaseRefs, setStuckCaseRefs] = useState<Set<string>>(new Set());
+  const [controlTower, setControlTower] = useState<OperationsControlTowerResponse | null>(null);
 
   const [missingDocsByCase, setMissingDocsByCase] = useState<Record<string, number>>({});
   const [pendingVerificationByCase, setPendingVerificationByCase] = useState<Record<string, number>>({});
@@ -134,11 +142,12 @@ export default function Dashboard() {
       setQueueError(null);
       setInsightsError(null);
 
-      const [casesResult, portfolioResult, trendsResult, stuckResult] = await Promise.allSettled([
+      const [casesResult, portfolioResult, trendsResult, stuckResult, controlTowerResult] = await Promise.allSettled([
         api.listCases({ limit: 200, offset: 0 }, { signal: controller.signal }),
         api.portfolio({ signal: controller.signal }),
         api.trends({ signal: controller.signal }),
         api.stuckCases({ signal: controller.signal }),
+        api.operationsControlTower({ signal: controller.signal }),
       ]);
 
       if (!active) return;
@@ -158,8 +167,11 @@ export default function Dashboard() {
       if (stuckResult.status === "fulfilled") {
         setStuckCaseRefs(new Set(stuckResult.value.items.map((item) => item.case_ref)));
       }
+      if (controlTowerResult.status === "fulfilled") {
+        setControlTower(controlTowerResult.value);
+      }
 
-      const insightFailures = [portfolioResult, trendsResult, stuckResult].some(
+      const insightFailures = [portfolioResult, trendsResult, stuckResult, controlTowerResult].some(
         (result) => result.status === "rejected" && !isAbortError(result.reason)
       );
       if (insightFailures) setInsightsError("Some insight panels could not be loaded.");
@@ -343,6 +355,14 @@ export default function Dashboard() {
     () => [...new Set(Object.values(assigneesByCase).map((item) => item.executor))].sort(),
     [assigneesByCase]
   );
+  const worstAgingStage = useMemo(
+    () =>
+      controlTower?.stage_aging.length
+        ? [...controlTower.stage_aging].sort((a, b) => b.breach_rate - a.breach_rate || b.p90_days - a.p90_days)[0]
+        : null,
+    [controlTower?.stage_aging]
+  );
+  const topBlockerType = useMemo(() => controlTower?.blocker_burden[0] ?? null, [controlTower?.blocker_burden]);
 
   useEffect(() => {
     if (!availableExecutors.length) return;
@@ -559,11 +579,33 @@ export default function Dashboard() {
             value={longestStage ? `${longestStage.stage_code}` : "-"}
             detail={longestStage ? `${longestStage.avg_duration_days.toFixed(1)} days average` : "No duration data"}
           />
-          <InsightCard title="At-Risk Mix" value={atRiskRate} detail="Share of filtered active cases flagged as at-risk." />
+          <InsightCard
+            title="At-Risk Mix"
+            value={atRiskRate}
+            detail={`Backlog RAG: ${controlTower?.backlog_rag.red ?? 0} red / ${controlTower?.backlog_rag.amber ?? 0} amber`}
+          />
           <InsightCard
             title="Missing Documents (Sampled)"
             value={missingDocsRate}
             detail={`Based on up to ${sampleSize} sampled active cases for fast triage.`}
+          />
+          <InsightCard
+            title="Worst Stage Aging (P90)"
+            value={worstAgingStage?.stage_code ?? "-"}
+            detail={
+              worstAgingStage
+                ? `${worstAgingStage.p90_days.toFixed(1)}d p90 vs ${worstAgingStage.expected_days}d expected`
+                : "No aging profile"
+            }
+          />
+          <InsightCard
+            title="Top Blocker Type"
+            value={topBlockerType?.blocker_type ?? "-"}
+            detail={
+              topBlockerType
+                ? `${topBlockerType.open_count} open, ${topBlockerType.aged_over_30} older than 30 days`
+                : "No active blockers"
+            }
           />
 
           <Card title="Backlog by Province" subtitle="Quick pressure view for top five provinces.">
@@ -579,6 +621,27 @@ export default function Dashboard() {
                 </div>
               ))}
             </div>
+          </Card>
+
+          <Card title="Intervention Queue (Top At-Risk)" subtitle="Cases likely to breach SLA or already delayed.">
+            <ul className="activity-list">
+              {(controlTower?.at_risk_cases ?? []).slice(0, 6).map((item) => (
+                <li key={item.case_ref} className="activity-item">
+                  <p>
+                    {item.case_ref}: {item.current_stage_code} at {item.days_in_stage}d (expected {item.expected_days}d)
+                  </p>
+                  <div className="doc-statuses">
+                    <Badge label={item.rag_state.toUpperCase()} tone={item.rag_state === "red" ? "danger" : item.rag_state === "amber" ? "warning" : "success"} />
+                    <Badge label={`Risk ${item.risk_score}`} tone={item.risk_score >= 70 ? "danger" : item.risk_score >= 40 ? "warning" : "neutral"} />
+                    <Badge label={`${item.open_blockers} blockers`} tone={item.open_blockers > 0 ? "warning" : "neutral"} />
+                    <button type="button" onClick={() => navigate(`/cases/${encodeURIComponent(item.case_ref)}`)}>
+                      Open case
+                    </button>
+                  </div>
+                </li>
+              ))}
+              {!controlTower?.at_risk_cases.length && <li className="muted">No high-priority interventions detected.</li>}
+            </ul>
           </Card>
         </div>
       </section>
