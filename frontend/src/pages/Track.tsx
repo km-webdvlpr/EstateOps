@@ -64,8 +64,16 @@ export default function TrackPage() {
       setResult(response);
     } catch (err) {
       if (isAbortError(err)) return;
-      if (err instanceof ApiError && err.status === 404) {
-        setError("We could not find that case reference. Please check and try again.");
+      if (err instanceof ApiError) {
+        if (err.status === 404) {
+          setError("We could not find that case reference. Please check and try again.");
+        } else if (err.status === 401) {
+          setError("Case reference or access pin is incorrect. Please check and try again.");
+        } else if (err.status === 429) {
+          setError("Too many attempts. Please wait a minute and try again.");
+        } else {
+          setError("Unable to load case tracking information right now.");
+        }
       } else {
         setError("Unable to load case tracking information right now.");
       }

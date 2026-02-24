@@ -24,7 +24,16 @@ export default function Login() {
       localStorage.setItem("estateops_org", res.org);
       nav("/");
     } catch (error) {
-      const msg = error instanceof ApiError ? error.message : "Login failed";
+      let msg = "Unable to sign in right now. Please try again.";
+      if (error instanceof ApiError) {
+        if (error.status === 401) {
+          msg = "Incorrect username or password. Please try again.";
+        } else if (error.status === 429) {
+          msg = "Too many attempts. Please wait a minute and try again.";
+        } else {
+          msg = "Unable to sign in right now. Please try again.";
+        }
+      }
       setErr(msg);
     } finally {
       setLoading(false);
