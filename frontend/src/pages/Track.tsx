@@ -93,7 +93,7 @@ export default function TrackPage() {
         {loading ? "Searching case reference" : error ? `Tracking error: ${error}` : result ? "Tracking results loaded" : ""}
       </div>
 
-      <Card title="Find your case" subtitle="Public access for citizens. No login required.">
+      <Card title="Find your case" subtitle="Public access for families and beneficiaries. No login required.">
         <form className="track-form" onSubmit={onSubmit}>
           <input
             value={caseRef}
@@ -151,8 +151,14 @@ export default function TrackPage() {
             </Card>
           </div>
 
-          <Card title="Need help?" subtitle="If your case needs urgent attention, share your case reference when contacting support.">
-            <p className="muted">Use your case reference in all enquiries so the team can quickly find your file.</p>
+          <Card title="Need help?" subtitle="Share your case reference when contacting support so the team can assist faster.">
+            <div className="track-support-list">
+              <p className="muted">
+                Email: <a href="mailto:support@estateops.local">support@estateops.local</a>
+              </p>
+              <p className="muted">Support hours: Mon to Fri, 08:00 to 17:00</p>
+              <p className="muted">Have your case reference ready before contacting support.</p>
+            </div>
           </Card>
         </div>
       )}

@@ -954,6 +954,15 @@ button:disabled {
   color: #475569;
 }
 
+.track-support-list {
+  display: grid;
+  gap: 6px;
+}
+
+.track-support-list p {
+  margin: 0;
+}
+
 .login-page {
   min-height: calc(100vh - 60px);
   display: flex;
