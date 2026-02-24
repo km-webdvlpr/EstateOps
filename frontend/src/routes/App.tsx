@@ -8,6 +8,7 @@ const Cases = lazy(() => import("../pages/Cases"));
 const Login = lazy(() => import("../pages/Login"));
 const Forbidden = lazy(() => import("../pages/Forbidden"));
 const Admin = lazy(() => import("../pages/Admin"));
+const TrackPage = lazy(() => import("../pages/Track"));
 
 const INTERNAL_ROLES = [
   "ADMIN",
@@ -71,6 +72,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/forbidden" element={<Forbidden />} />
+        <Route path="/track" element={<TrackPage />} />
 
         <Route
           path="/"

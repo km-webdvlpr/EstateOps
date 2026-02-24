@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 
 import { ApiError, api, setToken } from "../api/client";
 import type { TokenResponse } from "../api/types";
@@ -71,6 +72,9 @@ export default function Login() {
         </form>
 
         {allowDemoUsers && <div className="mt-4 text-xs text-neutral-500">Local demo users include analyst and admin.</div>}
+        <div className="mt-2 text-xs text-neutral-500">
+          Family case updates: <Link to="/track">Track a case</Link>
+        </div>
       </div>
     </div>
   );
