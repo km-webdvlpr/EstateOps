@@ -20,9 +20,15 @@ Copy-Item frontend\.env.example frontend\.env -ErrorAction SilentlyContinue
 docker compose up --build -d
 ```
 
+## One-Command Local Init
+```powershell
+.\scripts\local_init.ps1
+```
+
 ## Verify
 ```powershell
 Invoke-RestMethod http://localhost:8012/health
+Invoke-RestMethod http://localhost:8012/ready
 Invoke-RestMethod "http://localhost:8012/cases?limit=5&offset=0"
 Invoke-RestMethod http://localhost:8012/analytics/portfolio
 ```
@@ -30,6 +36,7 @@ Invoke-RestMethod http://localhost:8012/analytics/portfolio
 ## Open
 - Frontend: `http://localhost:5178`
 - Adminer: `http://localhost:18081`
+- Public family tracking page: `http://localhost:5178/track`
 
 ## Login (Internal MVP)
 - UI redirects unauthenticated users to `/login`.
