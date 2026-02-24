@@ -9,6 +9,7 @@ This setup runs locally through Docker Compose only.
 - Health: `http://localhost:8012/health`
 - Postgres: `localhost:55433`
 - Adminer: `http://localhost:18081`
+- Mailpit UI (email inbox): `http://localhost:8025`
 
 ## Quick Start (PowerShell)
 ```powershell
@@ -37,6 +38,18 @@ Invoke-RestMethod http://localhost:8012/analytics/portfolio
 - Frontend: `http://localhost:5178`
 - Adminer: `http://localhost:18081`
 - Public family tracking page: `http://localhost:5178/track`
+- Mailpit inbox: `http://localhost:8025`
+
+## Email Notifications (Local)
+- Local SMTP is provided by Mailpit.
+- Backend sends case update notifications when:
+  - case status changes (`POST /ops/cases/{case_ref}/status`)
+  - blocker create/update
+  - document verification changes
+- Manage subscriptions:
+  - `POST /ops/notifications/subscriptions`
+  - `GET /ops/notifications/subscriptions/{case_ref}`
+  - `PATCH /ops/notifications/subscriptions/{subscription_id}`
 
 ## Login (Internal MVP)
 - UI redirects unauthenticated users to `/login`.
