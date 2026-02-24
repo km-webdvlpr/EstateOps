@@ -74,6 +74,7 @@ def _seed_control_tower_case(*, case_ref: str, stage_code: str, stage_start: dat
                     reason="Waiting on third party",
                     owner_user_key="admin",
                     next_action="Follow up",
+                    due_date=date.today() + timedelta(days=3),
                     status="Open",
                     created_at=datetime.now(timezone.utc) - timedelta(days=35),
                 )
@@ -101,6 +102,13 @@ def test_operations_control_tower_returns_actionable_metrics(client: TestClient)
         risk_score=20,
         blocker_type=None,
     )
+    _seed_control_tower_case(
+        case_ref="EST-ANL-0003",
+        stage_code="INTAKE",
+        stage_start=date.today() - timedelta(days=20),
+        risk_score=30,
+        blocker_type=None,
+    )
     token = _login(client)
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -112,10 +120,13 @@ def test_operations_control_tower_returns_actionable_metrics(client: TestClient)
     assert payload["backlog_rag"]["total"] == payload["total_active_cases"]
     rag_total = payload["backlog_rag"]["green"] + payload["backlog_rag"]["amber"] + payload["backlog_rag"]["red"]
     assert rag_total == payload["backlog_rag"]["total"]
+    assert payload["backlog_rag"]["red"] >= 1
 
     assert payload["stage_aging"]
-    assert payload["stage_aging"][0]["p90_days"] >= payload["stage_aging"][0]["p50_days"]
-    assert payload["stage_aging"][0]["breach_rate"] >= 0
+    intake_row = next((item for item in payload["stage_aging"] if item["stage_code"] == "INTAKE"), None)
+    assert intake_row is not None
+    assert intake_row["p90_days"] >= intake_row["p50_days"]
+    assert intake_row["breach_rate"] > 0
 
     assert any(item["blocker_type"] == "MASTER_OFFICE_QUERY" for item in payload["blocker_burden"])
     assert any(item["case_ref"] == "EST-ANL-0001" for item in payload["at_risk_cases"])

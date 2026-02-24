@@ -84,6 +84,7 @@ def test_blocker_lifecycle_and_audit_ledger(client: TestClient):
             "reason": "Executor still waiting for certified ID copy.",
             "owner_user_key": "admin",
             "next_action": "Follow up with family and upload certified copy.",
+            "due_date": str(date.today()),
         },
         headers=headers,
     )
@@ -97,7 +98,7 @@ def test_blocker_lifecycle_and_audit_ledger(client: TestClient):
 
     resolve_response = client.patch(
         f"/ops/blockers/{blocker_id}",
-        json={"status": "RESOLVED", "next_action": "Completed"},
+        json={"status": "RESOLVED", "next_action": "Completed", "due_date": str(date.today())},
         headers=headers,
     )
     assert resolve_response.status_code == 200
@@ -186,6 +187,101 @@ def test_case_status_change_sends_email_and_records_delivery(client: TestClient,
         ).all()
         assert deliveries
         assert deliveries[0].status == "sent"
+
+    settings.email_notifications_enabled = False
+    notifications.settings.email_notifications_enabled = False
+
+
+def test_invalid_stage_transition_is_blocked(client: TestClient):
+    case_ref = "EST-OPS-0004"
+    _seed_case(case_ref)
+    token = _login(client)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    response = client.post(
+        f"/ops/cases/{case_ref}/status",
+        json={"current_stage_code": "DISTRIBUTION", "note": "Skipping stages should fail."},
+        headers=headers,
+    )
+    assert response.status_code == 409
+    assert response.json()["error"] == "invalid_stage_transition"
+
+
+def test_case_closure_readiness_gate_blocks_when_docs_unverified(client: TestClient):
+    case_ref = "EST-OPS-0005"
+    _seed_case(case_ref)
+    token = _login(client)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    response = client.post(
+        f"/ops/cases/{case_ref}/status",
+        json={"current_stage_code": "DOCS_SUB", "is_closed": True, "note": "Try closure too early."},
+        headers=headers,
+    )
+    assert response.status_code == 409
+    assert response.json()["error"] == "closure_gate_failed"
+
+
+def test_masters_dependency_lifecycle_and_reliability_summary(client: TestClient, monkeypatch):
+    case_ref = "EST-OPS-0006"
+    _seed_case(case_ref)
+    token = _login(client)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    create_dep = client.post(
+        "/ops/masters-dependencies",
+        json={
+            "case_ref": case_ref,
+            "dependency_type": "MASTERS_OFFICE",
+            "owner_user_key": "admin",
+            "status": "OPEN",
+            "reference_no": "MO-123",
+            "next_follow_up_due": str(date.today()),
+            "notes": "Awaiting file pickup.",
+        },
+        headers=headers,
+    )
+    assert create_dep.status_code == 200
+    dep_id = create_dep.json()["id"]
+
+    update_dep = client.patch(
+        f"/ops/masters-dependencies/{dep_id}",
+        json={"status": "IN_PROGRESS", "notes": "Followed up with office."},
+        headers=headers,
+    )
+    assert update_dep.status_code == 200
+    assert update_dep.json()["status"] == "IN_PROGRESS"
+
+    import app.services.notifications as notifications
+    from app.core.config import settings
+
+    settings.email_notifications_enabled = True
+    notifications.settings.email_notifications_enabled = True
+
+    def _failing_send(to_email: str, subject: str, message: str):
+        return False, "smtp-fail"
+
+    monkeypatch.setattr(notifications, "send_email_dispatch", _failing_send)
+
+    sub_response = client.post(
+        "/ops/notifications/subscriptions",
+        json={"case_ref": case_ref, "email": "family@example.com", "full_name": "Family Member"},
+        headers=headers,
+    )
+    assert sub_response.status_code == 200
+
+    status_response = client.post(
+        f"/ops/cases/{case_ref}/status",
+        json={"current_stage_code": "MASTER_REVIEW", "note": "Trigger failed email for reliability stats."},
+        headers=headers,
+    )
+    assert status_response.status_code == 200
+
+    reliability = client.get("/ops/notifications/reliability", headers=headers)
+    assert reliability.status_code == 200
+    payload = reliability.json()
+    assert payload["total"] >= 1
+    assert payload["failed"] >= 1
 
     settings.email_notifications_enabled = False
     notifications.settings.email_notifications_enabled = False
