@@ -7,16 +7,22 @@ from sqlmodel import Session, func, select
 
 from ..core.errors import http_error
 from ..db import get_session
-from ..models import AuditEvent, Case, CaseBlocker, CaseStatus, StageEvent
+from ..models import AuditEvent, Case, CaseBlocker, CaseNotificationSubscription, CaseStatus, StageEvent
 from ..schemas import (
     AuditEventOut,
     CaseBlockerCreate,
     CaseBlockerOut,
     CaseBlockerUpdate,
+    CaseNotificationSubscriptionCreate,
+    CaseNotificationSubscriptionOut,
+    CaseNotificationSubscriptionUpdate,
+    CaseStatusChangeRequest,
+    CaseStatusChangeResponse,
     WorkQueueItem,
     WorkQueueResponse,
 )
 from ..services.audit import log_audit_event, request_id_from_request
+from ..services.notifications import notify_case_subscribers
 from ..services.authz import require_internal_user, require_roles
 
 router = APIRouter(
@@ -26,6 +32,7 @@ router = APIRouter(
 )
 
 BLOCKER_WRITE_ROLES = {"ADMIN", "OPS_MANAGER", "REVIEWER"}
+STATUS_UPDATE_ROLES = {"ADMIN", "OPS_MANAGER", "CASE_MANAGER", "EXEC", "REVIEWER"}
 VALID_BLOCKER_TYPES = {"MISSING_DOCUMENTS", "DISPUTE", "THIRD_PARTY_DELAY", "MASTER_OFFICE_QUERY", "OTHER"}
 VALID_BLOCKER_STATUS = {"OPEN", "RESOLVED"}
 
@@ -183,6 +190,15 @@ def create_blocker(
     )
     session.commit()
     session.refresh(row)
+    notify_case_subscribers(
+        session,
+        case_ref=row.case_ref,
+        event_type="BLOCKER_CREATED",
+        subject=f"Case {row.case_ref}: New blocker recorded",
+        message=f"A blocker was recorded: {row.reason}\nOwner: {row.owner_user_key}\nNext action: {row.next_action or 'Pending'}",
+        request_id=request_id_from_request(request),
+    )
+    session.commit()
     return CaseBlockerOut(
         id=row.id,
         case_ref=row.case_ref,
@@ -250,6 +266,15 @@ def update_blocker(
     )
     session.commit()
     session.refresh(row)
+    notify_case_subscribers(
+        session,
+        case_ref=row.case_ref,
+        event_type="BLOCKER_UPDATED",
+        subject=f"Case {row.case_ref}: Blocker updated",
+        message=f"Blocker status: {row.status}\nReason: {row.reason}\nNext action: {row.next_action or 'Pending'}",
+        request_id=request_id_from_request(request),
+    )
+    session.commit()
     return CaseBlockerOut(
         id=row.id,
         case_ref=row.case_ref,
@@ -286,3 +311,169 @@ def audit_case(case_ref: str, session: Session = Depends(get_session)):
         )
         for row in rows
     ]
+
+
+@router.post("/notifications/subscriptions", response_model=CaseNotificationSubscriptionOut)
+def create_notification_subscription(
+    payload: CaseNotificationSubscriptionCreate,
+    session: Session = Depends(get_session),
+    _user=Depends(require_roles(STATUS_UPDATE_ROLES)),
+):
+    case_row = session.get(Case, payload.case_ref)
+    if not case_row:
+        raise http_error(404, "not_found", "Case not found.")
+
+    existing = session.exec(
+        select(CaseNotificationSubscription).where(
+            CaseNotificationSubscription.case_ref == payload.case_ref,
+            CaseNotificationSubscription.email == payload.email.lower().strip(),
+        )
+    ).first()
+    if existing:
+        existing.is_active = True
+        existing.full_name = payload.full_name
+        session.add(existing)
+        session.commit()
+        session.refresh(existing)
+        return CaseNotificationSubscriptionOut(
+            id=existing.id,
+            case_ref=existing.case_ref,
+            email=existing.email,
+            full_name=existing.full_name,
+            is_active=existing.is_active,
+            created_at=existing.created_at,
+        )
+
+    row = CaseNotificationSubscription(
+        case_ref=payload.case_ref,
+        email=payload.email.lower().strip(),
+        full_name=payload.full_name,
+        is_active=True,
+    )
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return CaseNotificationSubscriptionOut(
+        id=row.id,
+        case_ref=row.case_ref,
+        email=row.email,
+        full_name=row.full_name,
+        is_active=row.is_active,
+        created_at=row.created_at,
+    )
+
+
+@router.get("/notifications/subscriptions/{case_ref}", response_model=list[CaseNotificationSubscriptionOut])
+def list_notification_subscriptions(
+    case_ref: str,
+    session: Session = Depends(get_session),
+):
+    rows = session.exec(
+        select(CaseNotificationSubscription)
+        .where(CaseNotificationSubscription.case_ref == case_ref)
+        .order_by(CaseNotificationSubscription.created_at.desc())
+    ).all()
+    return [
+        CaseNotificationSubscriptionOut(
+            id=row.id,
+            case_ref=row.case_ref,
+            email=row.email,
+            full_name=row.full_name,
+            is_active=row.is_active,
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+
+
+@router.patch("/notifications/subscriptions/{subscription_id}", response_model=CaseNotificationSubscriptionOut)
+def update_notification_subscription(
+    subscription_id: int,
+    payload: CaseNotificationSubscriptionUpdate,
+    session: Session = Depends(get_session),
+    _user=Depends(require_roles(STATUS_UPDATE_ROLES)),
+):
+    row = session.get(CaseNotificationSubscription, subscription_id)
+    if not row:
+        raise http_error(404, "not_found", "Subscription not found.")
+    if payload.is_active is not None:
+        row.is_active = payload.is_active
+    if payload.full_name is not None:
+        row.full_name = payload.full_name
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return CaseNotificationSubscriptionOut(
+        id=row.id,
+        case_ref=row.case_ref,
+        email=row.email,
+        full_name=row.full_name,
+        is_active=row.is_active,
+        created_at=row.created_at,
+    )
+
+
+@router.post("/cases/{case_ref}/status", response_model=CaseStatusChangeResponse)
+def update_case_status(
+    case_ref: str,
+    payload: CaseStatusChangeRequest,
+    request: Request,
+    session: Session = Depends(get_session),
+    user=Depends(require_roles(STATUS_UPDATE_ROLES)),
+):
+    case_row = session.get(Case, case_ref)
+    if not case_row:
+        raise http_error(404, "not_found", "Case not found.")
+    status_row = session.get(CaseStatus, case_ref)
+    if not status_row:
+        status_row = CaseStatus(case_ref=case_ref, current_stage_code=payload.current_stage_code.upper().strip(), is_closed=False, last_updated=date.today())
+        session.add(status_row)
+        before_obj = None
+    else:
+        before_obj = {
+            "current_stage_code": status_row.current_stage_code,
+            "is_closed": status_row.is_closed,
+            "last_updated": status_row.last_updated.isoformat(),
+        }
+        status_row.current_stage_code = payload.current_stage_code.upper().strip()
+    if payload.is_closed is not None:
+        status_row.is_closed = payload.is_closed
+    status_row.last_updated = date.today()
+    session.add(status_row)
+    log_audit_event(
+        session,
+        actor_user_key=user.user_key,
+        action="case.status_change",
+        entity_type="CaseStatus",
+        entity_id=case_ref,
+        case_ref=case_ref,
+        before_obj=before_obj,
+        after_obj={
+            "current_stage_code": status_row.current_stage_code,
+            "is_closed": status_row.is_closed,
+            "last_updated": status_row.last_updated.isoformat(),
+            "note": payload.note,
+        },
+        request_id=request_id_from_request(request),
+    )
+    session.commit()
+    notified_count = notify_case_subscribers(
+        session,
+        case_ref=case_ref,
+        event_type="CASE_STATUS_CHANGED",
+        subject=f"Case {case_ref}: Status updated",
+        message=(
+            f"Current stage: {status_row.current_stage_code}\n"
+            f"Status: {'Closed' if status_row.is_closed else 'Active'}\n"
+            f"Note: {(payload.note or 'No additional note.')}"
+        ),
+        request_id=request_id_from_request(request),
+    )
+    session.commit()
+    return CaseStatusChangeResponse(
+        case_ref=case_ref,
+        current_stage_code=status_row.current_stage_code,
+        is_closed=status_row.is_closed,
+        last_updated=status_row.last_updated,
+        notified_count=notified_count,
+    )

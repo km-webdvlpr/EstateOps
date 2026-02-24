@@ -138,3 +138,54 @@ def test_document_verify_creates_version_history(client: TestClient):
     assert len(history) >= 1
     assert history[0]["verification_status"] == "Rejected"
     assert history[0]["rejection_reason"] == "Photo is unreadable."
+
+
+def test_case_status_change_sends_email_and_records_delivery(client: TestClient, monkeypatch):
+    case_ref = "EST-OPS-0003"
+    _seed_case(case_ref)
+    token = _login(client)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    from app.core.config import settings
+    from app.db import engine
+    from app.models import NotificationDelivery
+    import app.services.notifications as notifications
+
+    settings.email_notifications_enabled = True
+    notifications.settings.email_notifications_enabled = True
+    sent_to: list[str] = []
+
+    def _fake_send(to_email: str, subject: str, message: str):
+        sent_to.append(to_email)
+        return True, None
+
+    monkeypatch.setattr(notifications, "send_email_dispatch", _fake_send)
+
+    sub_response = client.post(
+        "/ops/notifications/subscriptions",
+        json={"case_ref": case_ref, "email": "family@example.com", "full_name": "Family Member"},
+        headers=headers,
+    )
+    assert sub_response.status_code == 200
+
+    status_response = client.post(
+        f"/ops/cases/{case_ref}/status",
+        json={"current_stage_code": "MASTER_REVIEW", "note": "Matter moved for review."},
+        headers=headers,
+    )
+    assert status_response.status_code == 200
+    assert status_response.json()["notified_count"] >= 1
+    assert "family@example.com" in sent_to
+
+    with Session(engine) as session:
+        deliveries = session.exec(
+            select(NotificationDelivery).where(
+                NotificationDelivery.case_ref == case_ref,
+                NotificationDelivery.event_type == "CASE_STATUS_CHANGED",
+            )
+        ).all()
+        assert deliveries
+        assert deliveries[0].status == "sent"
+
+    settings.email_notifications_enabled = False
+    notifications.settings.email_notifications_enabled = False

@@ -137,8 +137,34 @@ class DocumentVersion(SQLModel, table=True):
     changed_by_user_key: str = Field(index=True)
     changed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), index=True)
 
+
+class CaseNotificationSubscription(SQLModel, table=True):
+    __tablename__ = "case_notification_subscriptions"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    case_ref: str = Field(index=True)
+    email: str = Field(index=True)
+    full_name: Optional[str] = None
+    is_active: bool = Field(default=True, index=True)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), index=True)
+
+
+class NotificationDelivery(SQLModel, table=True):
+    __tablename__ = "notification_deliveries"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    case_ref: str = Field(index=True)
+    subscription_email: str = Field(index=True)
+    event_type: str = Field(index=True)
+    subject: str
+    message: str
+    status: str = Field(default="queued", index=True)
+    error_detail: Optional[str] = None
+    request_id: Optional[str] = Field(default=None, index=True)
+    sent_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), index=True)
+
 Index("ix_stage_case_stage", StageEvent.case_ref, StageEvent.stage_code)
 Index("ix_doc_case_stage", Document.case_ref, Document.stage_code)
 Index("ix_blocker_case_status", CaseBlocker.case_ref, CaseBlocker.status)
 Index("ix_audit_case_time", AuditEvent.case_ref, AuditEvent.occurred_at)
 Index("ix_docver_doc_version", DocumentVersion.doc_id, DocumentVersion.version_no)
+Index("ux_case_subscription_email", CaseNotificationSubscription.case_ref, CaseNotificationSubscription.email, unique=True)
+Index("ix_notification_case_time", NotificationDelivery.case_ref, NotificationDelivery.sent_at)

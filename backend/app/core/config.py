@@ -23,6 +23,14 @@ class Settings(BaseSettings):
     public_tracking_require_pin: bool = Field(default=False, alias="PUBLIC_TRACKING_REQUIRE_PIN")
     public_tracking_pin_salt: str = Field(default="local-public-track-salt", alias="PUBLIC_TRACKING_PIN_SALT")
     public_tracking_rate_limit_per_minute: int = Field(default=30, alias="PUBLIC_TRACKING_RATE_LIMIT_PER_MINUTE")
+    email_notifications_enabled: bool = Field(default=False, alias="EMAIL_NOTIFICATIONS_ENABLED")
+    smtp_host: str = Field(default="localhost", alias="SMTP_HOST")
+    smtp_port: int = Field(default=1025, alias="SMTP_PORT")
+    smtp_username: str = Field(default="", alias="SMTP_USERNAME")
+    smtp_password: str = Field(default="", alias="SMTP_PASSWORD")
+    smtp_use_tls: bool = Field(default=False, alias="SMTP_USE_TLS")
+    email_from_address: str = Field(default="no-reply@estateops.local", alias="EMAIL_FROM_ADDRESS")
+    email_subject_prefix: str = Field(default="[EstateOps]", alias="EMAIL_SUBJECT_PREFIX")
 
     database_url: str = Field(
         default="postgresql+psycopg://postgres:postgres@db:5432/estateops",
@@ -46,6 +54,8 @@ class Settings(BaseSettings):
                 raise ValueError("RESET_DB_ON_STARTUP must be false outside local environment.")
             if self.public_tracking_enabled and not self.public_tracking_require_pin:
                 raise ValueError("PUBLIC_TRACKING_REQUIRE_PIN must be true when public tracking is enabled outside local.")
+            if self.email_notifications_enabled and not self.email_from_address.strip():
+                raise ValueError("EMAIL_FROM_ADDRESS must be set when email notifications are enabled.")
         return self
 
     @property

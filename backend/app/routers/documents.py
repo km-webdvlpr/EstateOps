@@ -6,6 +6,7 @@ from ..schemas import DocumentOut, DocumentVersionOut
 from ..services.authz import DOCUMENT_VERIFY_ROLES, require_internal_user, require_roles, get_current_user
 from ..core.errors import http_error
 from ..services.audit import log_audit_event, request_id_from_request
+from ..services.notifications import notify_case_subscribers
 
 router = APIRouter(
     prefix="/documents",
@@ -79,6 +80,15 @@ def verify_document(
         case_ref=case_ref,
         before_obj=before_obj,
         after_obj={"verification_status": doc.verification_status, "rejection_reason": doc.rejection_reason},
+        request_id=request_id_from_request(request),
+    )
+    session.commit()
+    notify_case_subscribers(
+        session,
+        case_ref=case_ref,
+        event_type="DOCUMENT_STATUS_CHANGED",
+        subject=f"Case {case_ref}: Document verification updated",
+        message=f"Document: {doc.doc_type}\nStatus: {doc.verification_status}\nReason: {doc.rejection_reason or 'N/A'}",
         request_id=request_id_from_request(request),
     )
     session.commit()

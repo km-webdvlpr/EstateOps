@@ -337,3 +337,37 @@ class DocumentVersionOut(BaseModel):
     rejection_reason: str | None = None
     changed_by_user_key: str
     changed_at: datetime
+
+
+class CaseNotificationSubscriptionCreate(BaseModel):
+    case_ref: str
+    email: str
+    full_name: str | None = None
+
+
+class CaseNotificationSubscriptionUpdate(BaseModel):
+    is_active: bool | None = None
+    full_name: str | None = None
+
+
+class CaseNotificationSubscriptionOut(BaseModel):
+    id: int
+    case_ref: str
+    email: str
+    full_name: str | None = None
+    is_active: bool
+    created_at: datetime
+
+
+class CaseStatusChangeRequest(BaseModel):
+    current_stage_code: str
+    is_closed: bool | None = None
+    note: str | None = None
+
+
+class CaseStatusChangeResponse(BaseModel):
+    case_ref: str
+    current_stage_code: str
+    is_closed: bool
+    last_updated: date
+    notified_count: int
