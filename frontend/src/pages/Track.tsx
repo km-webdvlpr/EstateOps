@@ -142,6 +142,7 @@ export default function TrackPage() {
                 <p className="track-summary-label">Current stage</p>
                 <p className="track-summary-stage">{toTitleCase(result.current_stage)}</p>
                 <p className="muted">{stageDescription(result.current_stage)}</p>
+                {result.expected_timeline_note && <p className="muted track-expected-note">{result.expected_timeline_note}</p>}
               </div>
               <div className="track-summary-chips">
                 <Badge label={`${result.stages.length} timeline updates`} tone="info" />
@@ -155,6 +156,41 @@ export default function TrackPage() {
               </div>
             </div>
           </Card>
+
+          <div className="track-grid">
+            <Card title="What may be blocking progress" subtitle="Open issues that may cause delays.">
+              {result.blockers.length ? (
+                <ul className="track-list">
+                  {result.blockers.map((blocker, idx) => (
+                    <li key={`${blocker.blocker_type}-${idx}`} className="track-list-item">
+                      <p>
+                        <strong>{toTitleCase(blocker.blocker_type)}</strong>: {blocker.reason}
+                      </p>
+                      <p className="muted">Owner: {blocker.owner_label}</p>
+                      <p className="muted">Next action: {blocker.next_action || "Pending follow-up"}</p>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted">No active blockers are currently recorded.</p>
+              )}
+            </Card>
+
+            <Card title="Action needed from family" subtitle="Items you can help with right now.">
+              {result.action_needed.length ? (
+                <ul className="track-list">
+                  {result.action_needed.map((item, idx) => (
+                    <li key={`${item.item_type}-${idx}`} className="track-list-item">
+                      <p>{item.detail}</p>
+                      {item.due_hint && <p className="muted">Due: {item.due_hint}</p>}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted">No action needed from family right now.</p>
+              )}
+            </Card>
+          </div>
 
           <div className="track-grid">
             <Card title="Case timeline" subtitle="Latest progress events in chronological order.">

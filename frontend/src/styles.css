@@ -643,6 +643,10 @@ button:disabled {
   color: #0f172a;
 }
 
+.track-expected-note {
+  margin-top: 8px;
+}
+
 .track-summary-chips {
   display: flex;
   gap: 8px;
@@ -654,6 +658,28 @@ button:disabled {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
+}
+
+.track-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.track-list-item {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  display: grid;
+  gap: 4px;
+}
+
+.track-list-item p {
+  margin: 0;
+  font-size: 13px;
 }
 
 .dashboard-middle {

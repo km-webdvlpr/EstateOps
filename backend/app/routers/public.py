@@ -12,10 +12,14 @@ from sqlmodel import Session, func, select
 from ..core.config import settings
 from ..core.errors import http_error
 from ..db import get_session
-from ..models import Case, CaseStatus, Document, StageEvent
+from ..models import Case, CaseBlocker, CaseStatus, Document, StageEvent
 from ..schemas import (
     AverageStageDurationItem,
+    PublicActionItemOut,
+    PublicBlockerOut,
     PublicDocumentOut,
+    PublicDocumentReceiptOut,
+    PublicMilestoneOut,
     PublicMastersPerformanceResponse,
     PublicTrackCaseSummary,
     PublicTrackResponse,
@@ -111,12 +115,66 @@ def public_track_case(
         .where(Document.case_ref == case_ref)
         .order_by(Document.stage_code.asc(), Document.doc_type.asc())
     ).all()
+    blockers = session.exec(
+        select(CaseBlocker)
+        .where(CaseBlocker.case_ref == case_ref)
+        .where(CaseBlocker.status == "Open")
+        .order_by(CaseBlocker.created_at.desc())
+    ).all()
 
     current_stage = "UNKNOWN"
     if status_row:
         current_stage = status_row.current_stage_code
     elif stages:
         current_stage = stages[-1].stage_code
+
+    milestones = []
+    for row in stages:
+        expected_days = _expected_days(row.stage_code)
+        delayed_by_days = max(int(row.duration_days or 0) - expected_days, 0)
+        if row.stage_code == current_stage:
+            status_label = "Under review"
+        elif row.master_office_involved:
+            status_label = "Waiting on court/master"
+        else:
+            status_label = "Completed"
+        milestones.append(
+            PublicMilestoneOut(
+                stage_code=row.stage_code,
+                stage_name=row.stage_name,
+                status_label=status_label,
+                owner_label="Masters Office" if row.master_office_involved else "Executor Team",
+                action_summary=f"{row.stage_name} is being handled by {'Masters Office' if row.master_office_involved else 'executor team'}.",
+                started_on=row.stage_start_date,
+                ended_on=row.stage_end_date,
+                duration_days=row.duration_days,
+                expected_days=expected_days,
+                delayed_by_days=delayed_by_days,
+            )
+        )
+
+    action_needed = [
+        PublicActionItemOut(
+            item_type="DOCUMENT_REQUIRED",
+            detail=f"Provide or follow up on: {row.doc_type}",
+            due_hint="As soon as possible",
+        )
+        for row in docs
+        if not row.is_received
+    ]
+    if blockers:
+        action_needed.append(
+            PublicActionItemOut(
+                item_type="BLOCKER_REVIEW",
+                detail="There are open blockers on this matter. Contact support with your case reference.",
+                due_hint="Immediate",
+            )
+        )
+
+    expected_note = "Timeline is on track."
+    delayed_count = sum(1 for item in milestones if item.delayed_by_days > 0)
+    if delayed_count > 0:
+        expected_note = f"{delayed_count} stage(s) are delayed beyond typical processing time."
 
     return PublicTrackResponse(
         case=PublicTrackCaseSummary(
@@ -146,6 +204,28 @@ def public_track_case(
             )
             for row in docs
         ],
+        milestones=milestones,
+        blockers=[
+            PublicBlockerOut(
+                blocker_type=row.blocker_type,
+                reason=row.reason,
+                owner_label=row.owner_user_key,
+                next_action=row.next_action,
+                status=row.status,
+            )
+            for row in blockers
+        ],
+        action_needed=action_needed,
+        document_receipts=[
+            PublicDocumentReceiptOut(
+                doc_type=row.doc_type,
+                stage_code=row.stage_code,
+                received=bool(row.is_received),
+                received_date=row.received_date,
+            )
+            for row in docs
+        ],
+        expected_timeline_note=expected_note,
     )
 
 

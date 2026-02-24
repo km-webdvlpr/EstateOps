@@ -191,6 +191,37 @@ export type PublicTrackResponse = {
     is_received: boolean;
     verification_status: string;
   }>;
+  milestones: Array<{
+    stage_code: string;
+    stage_name: string;
+    status_label: string;
+    owner_label: string;
+    action_summary: string;
+    started_on: string;
+    ended_on: string;
+    duration_days: number;
+    expected_days: number;
+    delayed_by_days: number;
+  }>;
+  blockers: Array<{
+    blocker_type: string;
+    reason: string;
+    owner_label: string;
+    next_action: string;
+    status: string;
+  }>;
+  action_needed: Array<{
+    item_type: string;
+    detail: string;
+    due_hint?: string | null;
+  }>;
+  document_receipts: Array<{
+    doc_type: string;
+    stage_code: string;
+    received: boolean;
+    received_date?: string | null;
+  }>;
+  expected_timeline_note?: string | null;
 };
 
 export type PublicMastersPerformanceResponse = {

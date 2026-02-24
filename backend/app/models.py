@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import Optional
-from datetime import date
+from datetime import date, datetime, timezone
 from sqlmodel import SQLModel, Field, Index
 
 class User(SQLModel, table=True):
@@ -98,5 +98,47 @@ class KpiSnapshot(SQLModel, table=True):
     source_system: str = Field(index=True)
     risk_score: int = Field(index=True)
 
+
+class CaseBlocker(SQLModel, table=True):
+    __tablename__ = "case_blockers"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    case_ref: str = Field(index=True)
+    blocker_type: str = Field(index=True)
+    reason: str
+    owner_user_key: str = Field(index=True)
+    next_action: str = ""
+    status: str = Field(default="Open", index=True)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), index=True)
+    resolved_at: Optional[datetime] = Field(default=None, index=True)
+
+
+class AuditEvent(SQLModel, table=True):
+    __tablename__ = "audit_events"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    occurred_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), index=True)
+    request_id: Optional[str] = Field(default=None, index=True)
+    actor_user_key: str = Field(index=True)
+    action: str = Field(index=True)
+    entity_type: str = Field(index=True)
+    entity_id: str = Field(index=True)
+    case_ref: Optional[str] = Field(default=None, index=True)
+    before_json: Optional[str] = None
+    after_json: Optional[str] = None
+
+
+class DocumentVersion(SQLModel, table=True):
+    __tablename__ = "document_versions"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    doc_id: int = Field(index=True)
+    case_ref: str = Field(index=True)
+    version_no: int = Field(index=True)
+    verification_status: str = Field(index=True)
+    rejection_reason: Optional[str] = None
+    changed_by_user_key: str = Field(index=True)
+    changed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), index=True)
+
 Index("ix_stage_case_stage", StageEvent.case_ref, StageEvent.stage_code)
 Index("ix_doc_case_stage", Document.case_ref, Document.stage_code)
+Index("ix_blocker_case_status", CaseBlocker.case_ref, CaseBlocker.status)
+Index("ix_audit_case_time", AuditEvent.case_ref, AuditEvent.occurred_at)
+Index("ix_docver_doc_version", DocumentVersion.doc_id, DocumentVersion.version_no)

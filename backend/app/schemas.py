@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
@@ -212,12 +212,51 @@ class PublicDocumentOut(BaseModel):
     verification_status: str
 
 
+class PublicMilestoneOut(BaseModel):
+    stage_code: str
+    stage_name: str
+    status_label: str
+    owner_label: str
+    action_summary: str
+    started_on: date
+    ended_on: date
+    duration_days: int
+    expected_days: int
+    delayed_by_days: int
+
+
+class PublicBlockerOut(BaseModel):
+    blocker_type: str
+    reason: str
+    owner_label: str
+    next_action: str
+    status: str
+
+
+class PublicActionItemOut(BaseModel):
+    item_type: str
+    detail: str
+    due_hint: str | None = None
+
+
+class PublicDocumentReceiptOut(BaseModel):
+    doc_type: str
+    stage_code: str
+    received: bool
+    received_date: date | None = None
+
+
 class PublicTrackResponse(BaseModel):
     case: PublicTrackCaseSummary
     current_stage: str
     is_closed: bool
     stages: list[PublicStageEventOut]
     documents: list[PublicDocumentOut]
+    milestones: list[PublicMilestoneOut] = []
+    blockers: list[PublicBlockerOut] = []
+    action_needed: list[PublicActionItemOut] = []
+    document_receipts: list[PublicDocumentReceiptOut] = []
+    expected_timeline_note: str | None = None
 
 
 class ReadyResponse(BaseModel):
@@ -232,3 +271,69 @@ class PublicMastersPerformanceResponse(BaseModel):
     master_backlog_distribution: dict[str, int]
     weekly_master_review_trend: list[TrendPoint]
     stuck_count: int
+
+
+class CaseBlockerCreate(BaseModel):
+    case_ref: str
+    blocker_type: str
+    reason: str
+    owner_user_key: str
+    next_action: str = ""
+
+
+class CaseBlockerUpdate(BaseModel):
+    status: str | None = None
+    reason: str | None = None
+    owner_user_key: str | None = None
+    next_action: str | None = None
+
+
+class CaseBlockerOut(BaseModel):
+    id: int
+    case_ref: str
+    blocker_type: str
+    reason: str
+    owner_user_key: str
+    next_action: str
+    status: str
+    created_at: datetime
+    resolved_at: datetime | None = None
+
+
+class WorkQueueItem(BaseModel):
+    case_ref: str
+    current_stage_code: str
+    owner_user_key: str
+    days_in_stage: int
+    expected_days: int
+    sla_state: str
+    blocker_count: int
+    is_closed: bool
+
+
+class WorkQueueResponse(BaseModel):
+    items: list[WorkQueueItem]
+
+
+class AuditEventOut(BaseModel):
+    id: int
+    occurred_at: datetime
+    request_id: str | None = None
+    actor_user_key: str
+    action: str
+    entity_type: str
+    entity_id: str
+    case_ref: str | None = None
+    before_json: str | None = None
+    after_json: str | None = None
+
+
+class DocumentVersionOut(BaseModel):
+    id: int
+    doc_id: int
+    case_ref: str
+    version_no: int
+    verification_status: str
+    rejection_reason: str | None = None
+    changed_by_user_key: str
+    changed_at: datetime

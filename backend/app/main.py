@@ -9,7 +9,7 @@ from .core.config import settings
 from .core.observability import register_observability
 from .db import engine, init_db
 from .models import Case
-from .routers import analytics, auth, cases, documents, public, stages
+from .routers import analytics, auth, cases, documents, ops, public, stages
 from .schemas import ReadyResponse
 from .services.seed import ensure_demo_users, seed_from_zip
 
@@ -86,5 +86,6 @@ app.include_router(cases.router)
 app.include_router(stages.router)
 app.include_router(documents.router)
 app.include_router(analytics.router)
+app.include_router(ops.router)
 if settings.public_tracking_enabled:
     app.include_router(public.router)
