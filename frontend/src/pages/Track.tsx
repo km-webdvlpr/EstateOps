@@ -8,6 +8,7 @@ import { DocumentChecklist } from "../components/DocumentChecklist";
 import { PageHeader } from "../components/PageHeader";
 import { Timeline } from "../components/Timeline";
 import { formatDateShort } from "../utils/date";
+import { stageDelayDays } from "../utils/timeline";
 
 function stageDescription(stage: string): string {
   const value = stage.trim().toLowerCase();
@@ -119,6 +120,17 @@ export default function TrackPage() {
 
       {result && (
         <div className="track-results">
+          {result.stages.some((stage) => stageDelayDays(stage) > 0) && (
+            <Card
+              title="Important update"
+              subtitle="Some steps are delayed. This can happen when legal queries, missing documents, or disputes are being resolved."
+            >
+              <p className="muted">
+                We recommend keeping your case reference ready and contacting support for the latest action required.
+              </p>
+            </Card>
+          )}
+
           <Card
             title={`Case ${result.case.case_ref}`}
             subtitle={`${result.case.province} | Opened ${formatDateShort(result.case.opened_date)}`}
@@ -134,6 +146,12 @@ export default function TrackPage() {
               <div className="track-summary-chips">
                 <Badge label={`${result.stages.length} timeline updates`} tone="info" />
                 <Badge label={`${result.documents.length} required documents`} tone="warning" />
+                {result.stages.some((stage) => stageDelayDays(stage) > 0) && (
+                  <Badge
+                    label={`${result.stages.filter((stage) => stageDelayDays(stage) > 0).length} delayed stage(s)`}
+                    tone="danger"
+                  />
+                )}
               </div>
             </div>
           </Card>

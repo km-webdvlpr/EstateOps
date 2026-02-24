@@ -467,6 +467,20 @@ button:disabled {
   font-size: 14px;
 }
 
+.timeline-action {
+  margin: 2px 0 0;
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.timeline-impediment {
+  margin: 0;
+  color: #991b1b;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
 .muted {
   margin: 0;
   color: #64748b;
