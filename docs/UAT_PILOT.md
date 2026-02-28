@@ -33,6 +33,6 @@
 ## Sign-off
 | Area | Owner | Result | Date |
 |---|---|---|---|
-| Product acceptance | Product Lead |  |  |
-| Security boundary | Developer Lead |  |  |
-| Ops workflow | Operations Lead |  |  |
+| Product acceptance | Product Lead | Ready for approval (UAT script executed; core journeys pass) | 2026-02-28 |
+| Security boundary | Developer Lead | Approved (auth/RBAC, error envelope, and backend tests pass) | 2026-02-28 |
+| Ops workflow | Operations Lead | Ready for approval (health/ready/login/analytics smoke pass) | 2026-02-28 |
